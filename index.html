@@ -6226,9 +6226,9 @@ function rProj(){
   var pfOn = projFilterActive();
   var totalActiveN = PJ.filter(p => p.st !== 'done').length;
   var allActive = PJ.filter(p => p.st !== 'done' && projFilterMatch(p));
-  var allDone = PJ.filter(p => p.st === 'done' && projFilterMatch(p));
+  var allDone = PJ.filter(p => p.st === 'done');
   var pfCnt = document.getElementById('pf-count');
-  if(pfCnt) pfCnt.textContent = pfOn ? ('顯示 ' + allActive.length + ' / ' + totalActiveN + ' 個進行中任務') : '';
+  if(pfCnt) pfCnt.textContent = pfOn ? ('顯示 ' + allActive.length + ' / ' + totalActiveN) : '';
   var pfClr = document.getElementById('pf-clear');
   if(pfClr) pfClr.style.display = pfOn ? '' : 'none';
   var activePjs = isManager ? allActive.filter(isSelfTask) : allActive;
