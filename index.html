@@ -642,7 +642,7 @@ html[data-mod-off~="batch"] [data-mod="batch"]{display:none !important;}
       <h1 class="text-2xl font-bold text-white tracking-tight">Freelance Tracker</h1>
       <p class="text-sm text-slate-500 mt-1 flex items-center gap-2">
         <span class="sync-dot" id="sync-dot" style="background:var(--paint-71-85-105-1000-fill)"></span>
-        <span id="sync-text">未設定雲端同步</span>
+        <span id="sync-text" onclick="onSyncStatusClick()" style="cursor:pointer" title="讀取逾時或有未上傳修改時，點這裡重試">未設定雲端同步</span>
         <span id="fx-text" class="ml-2 text-slate-600">| 匯率更新中...</span>
       </p>
     </div>
@@ -790,8 +790,13 @@ html[data-mod-off~="batch"] [data-mod="batch"]{display:none !important;}
       </div>
     </div>
 
-    <div class="flex items-center justify-between mb-4 flex-wrap gap-2">
-
+    <div id="proj-filter-bar" class="flex items-center mb-4 flex-wrap gap-2">
+      <input id="pf-q" type="search" class="inp" style="width:180px;padding-top:4px;padding-bottom:4px;font-size:12px" placeholder="搜尋任務名稱" oninput="onProjFilterInput()" autocomplete="off">
+      <select id="pf-grp" class="inp" style="width:auto;padding-top:4px;padding-bottom:4px;font-size:12px" onchange="setProjFilter()" title="所屬專案"></select>
+      <select id="pf-type" class="inp" style="width:auto;padding-top:4px;padding-bottom:4px;font-size:12px" onchange="setProjFilter()" title="業務類型"></select>
+      <select id="pf-tag" class="inp" style="width:auto;padding-top:4px;padding-bottom:4px;font-size:12px" onchange="setProjFilter()" title="標籤"></select>
+      <button id="pf-clear" type="button" class="text-xs text-slate-500 hover:text-blue-400 transition-colors" onclick="clearProjFilter()" style="display:none">✕ 清除篩選</button>
+      <span id="pf-count" class="text-[11px] text-slate-500"></span>
       <button class="ml-auto text-xs text-slate-500 hover:text-blue-400 transition-colors" onclick="autoSortTasks()" title="依截止日自動重排所有任務">↻ 一鍵整理</button>
     </div>
 
@@ -823,11 +828,12 @@ html[data-mod-off~="batch"] [data-mod="batch"]{display:none !important;}
 
     <!-- 排程區 -->
     <div id="proj-sec-active" class="mb-4" style="display:none">
-      <div class="flex items-center gap-2 mb-2 px-1">
+      <div class="flex items-center gap-2 mb-2 px-1 cursor-pointer select-none" onclick="toggleActiveSec()">
         <span class="text-blue-400 text-xs font-semibold">排程中</span>
         <span class="text-[10px] text-slate-600" id="proj-active-count"></span>
+        <span class="text-[10px] text-slate-500 ml-auto" id="proj-active-toggle">收合 ▴</span>
       </div>
-      <div class="tbl-wrap"><div class="overflow-x-auto">
+      <div id="proj-active-wrap" class="tbl-wrap"><div class="overflow-x-auto">
         <table class="proj-table">
           <thead>
             <tr>
@@ -1910,6 +1916,23 @@ var CLOUD_READY = true;
 // 開頁初始化期間（例如套用畫面設定時）呼叫到 save() 只存本機，不算使用者修改，也不觸發上傳
 var _booting = true;
 var _cloudReadyQ = [];
+var _cloudLoadTimedOut = false;   // 開頁讀取雲端逾時：仍不往雲端寫，等使用者點狀態重試
+// 帶逾時的 fetch：避免請求卡住時無限等待（逾時會以 AbortError 失敗）
+function fetchWithTimeout(url, opt, ms){
+  opt = opt || {};
+  if(typeof AbortController === 'undefined') return fetch(url, opt);
+  var ac = new AbortController();
+  var t = setTimeout(function(){ ac.abort(); }, ms || 20000);
+  opt.signal = ac.signal;
+  return fetch(url, opt).then(function(r){ clearTimeout(t); return r; }, function(e){ clearTimeout(t); throw e; });
+}
+function isTimeoutErr(e){ return !!e && e.name === 'AbortError'; }
+// 點同步狀態：讀取逾時就重試讀取；有未上傳修改就立即上傳
+function onSyncStatusClick(){
+  if(!getScriptUrl()) return;
+  if(!CLOUD_READY){ if(_cloudLoadTimedOut) cloudLoad(); return; }
+  if(hasUnsynced || isLocalDirty()) forceCloudSave();
+}
 function whenCloudReady(fn){ if(CLOUD_READY || !getScriptUrl()) fn(); else _cloudReadyQ.push(fn); }
 function markCloudReady(){
   if(CLOUD_READY) return;
@@ -2864,11 +2887,11 @@ function getAuthUrl(baseUrl) {
 function testConnection(){
   var url = getScriptUrl(); if(!url) return;
   setSyncStatus('saving','測試中…');
-  fetch(getAuthUrl(url), {method:'GET'})
+  fetchWithTimeout(getAuthUrl(url), {method:'GET'}, 20000)
     .then(r=>r.json()).then(d=>{
       if(d.ok) { setSyncStatus('ok','連線成功'); showCfgMsg('連線成功！','var(--ui-good)'); }
       else { setSyncStatus('error', d.error || '驗證失敗'); }
-    }).catch(e=>setSyncStatus('error','連線失敗'));
+    }).catch(e=>setSyncStatus('error', isTimeoutErr(e) ? '連線逾時' : '連線失敗'));
 }
 
 function forceCloudSave() {
@@ -2919,7 +2942,7 @@ function cloudSave(){
   // 2. 加入 VACS (休假) 與 CFG (設定) 到上傳名單
   var p={version:8,at:new Date().toISOString(),P:P,PJ:PJ,CATS:CATS,TAGS:TAGS,GRPS:GRPS,DLOGS:DLOGS,VENDORS:VENDORS,VACS:VACS,WORKDAYS:WORKDAYS,MEXP:MEXP,FEXP:FEXP,MFIX:MFIX,REM:REM,CFG:cfg};
   
-  fetch(getAuthUrl(url), {method:'POST', body:JSON.stringify(p)})
+  fetchWithTimeout(getAuthUrl(url), {method:'POST', body:JSON.stringify(p)}, 30000)
     .then(r=>r.json()).then(d=>{
       var btn = document.getElementById('btn-manual-sync');
       if(d.ok){
@@ -2932,7 +2955,7 @@ function cloudSave(){
           btn.textContent = '☁️ 同步至雲端';
         }
       } else { setSyncStatus('error', d.error || '覆蓋失敗'); }
-    }).catch(e=>setSyncStatus('error'));
+    }).catch(e=>setSyncStatus('error', isTimeoutErr(e) ? '上傳逾時，點此重試' : undefined));
 }
 
 // 主資料的基本形狀檢查：至少要有任務或收付款陣列。
@@ -2982,8 +3005,10 @@ function applyCloudData(cd){
 
 function cloudLoad(){
   var url = getScriptUrl(); if(!url){ markCloudReady(); return; }
+  _cloudLoadTimedOut = false;
   setSyncStatus('saving','讀取雲端…');
   var _t0 = Date.now();
+  var timedOut = false;
   var knownAt = '', pendingAt = '';
   try{ knownAt = localStorage.getItem('ft_cloud_at') || ''; pendingAt = localStorage.getItem('ft_pending_at') || ''; }catch(e){}
   // 本機完全沒資料（例如只清掉了部分瀏覽器資料）：不管版本紀錄，一律完整讀回雲端
@@ -2991,7 +3016,7 @@ function cloudLoad(){
   var after = null;   // 讀完、解除寫入限制後要做的事（例如把本機較新的修改推上去）
   var pushLocal = function(){ hasUnsynced = true; after = forceCloudSave; };
   // since：告訴腳本「我手上是這個版本」，沒變的話腳本只回一句 unchanged，不必傳整份資料
-  fetch(getAuthUrl(url) + (knownAt ? '&since=' + encodeURIComponent(knownAt) : ''), {method:'GET'})
+  fetchWithTimeout(getAuthUrl(url) + (knownAt ? '&since=' + encodeURIComponent(knownAt) : ''), {method:'GET'}, 25000)
     .then(r=>r.json()).then(d=>{
       // 診斷用：總等待時間 vs. Apps Script 實際處理時間（舊版腳本沒有後者）
       console.info('[雲端讀取] 總共 ' + (Date.now() - _t0) + ' ms' + (d && typeof d.ms === 'number' ? '，其中 Apps Script 處理 ' + d.ms + ' ms' : '') + (d && d.unchanged ? '（資料沒變，未重傳）' : ''));
@@ -3035,10 +3060,18 @@ function cloudLoad(){
         if(localEdited) pushLocal();
       }
     })
-    .catch(e=>setSyncStatus('error'))
+    .catch(function(e){
+      if(isTimeoutErr(e)){
+        // 逾時：不知道雲端狀態，維持不上傳，避免蓋掉其他裝置較新的資料
+        timedOut = true; _cloudLoadTimedOut = true;
+        console.warn('[雲端讀取] 逾時（25 秒），可點同步狀態重試');
+        setSyncStatus('error','讀取雲端逾時，點此重試');
+      } else setSyncStatus('error');
+    })
     .finally(function(){
-      // 無論成功失敗都要關遮罩、解除寫入限制，否則畫面或同步會卡住
+      // 無論成功失敗都要關遮罩；逾時以外的情況才解除寫入限制
       if(typeof showCloudMask === 'function') showCloudMask(false);
+      if(timedOut) return;
       markCloudReady();
       if(after) after();
     });
@@ -4032,6 +4065,11 @@ function save(isImmediate = false) {
   if (txt) {
     txt.textContent = '';
     txt.classList.remove('text-amber-400', 'font-medium');
+  }
+  // 雲端還沒讀完：修改會排隊，明確顯示原因，不要只留灰點
+  if (!CLOUD_READY) {
+    if (_cloudLoadTimedOut) setSyncStatus('error', '讀取雲端逾時，點此重試');
+    else setSyncStatus('saving', '等待雲端讀取…');
   }
   // 手動同步按鈕維持隱藏，不再閃爍催促
   var btn = document.getElementById('btn-manual-sync');
@@ -5261,7 +5299,7 @@ function dupProjFromForm(srcId){
     });
   }
   PJ.unshift(np);
-  save(); rProj(); rGrp(); syncSel();
+  save(true); rProj(); rGrp(); syncSel();
   closeModal();
   showToast('已複製任務：'+name);
   setTimeout(function(){
@@ -6184,8 +6222,15 @@ function rProj(){
   function isSelfTask(p){ return !p.execMode || p.execMode === 'self'; }
   function isDelegated(p){ return p.execMode === 'outsource' || p.execMode === 'resell'; }
   
-  var allActive = PJ.filter(p => p.st !== 'done');
-  var allDone = PJ.filter(p => p.st === 'done');
+  fillProjFilterOpts();
+  var pfOn = projFilterActive();
+  var totalActiveN = PJ.filter(p => p.st !== 'done').length;
+  var allActive = PJ.filter(p => p.st !== 'done' && projFilterMatch(p));
+  var allDone = PJ.filter(p => p.st === 'done' && projFilterMatch(p));
+  var pfCnt = document.getElementById('pf-count');
+  if(pfCnt) pfCnt.textContent = pfOn ? ('顯示 ' + allActive.length + ' / ' + totalActiveN + ' 個進行中任務') : '';
+  var pfClr = document.getElementById('pf-clear');
+  if(pfClr) pfClr.style.display = pfOn ? '' : 'none';
   var activePjs = isManager ? allActive.filter(isSelfTask) : allActive;
   var donePjs = isManager ? allDone.filter(isSelfTask) : allDone;
   
@@ -6584,7 +6629,15 @@ function renderRows(list, isDone, scores, bucketKey, currentTopId) {
       anyActive=true;
       secEl.style.display='block';
       cntEl.textContent='('+bucket.length+') '+sec.hint;
-      bodyEl.innerHTML=renderRows(bucket, false, scores, sec.key, currentTopId);
+      if(sec.key==='standby'){
+        var sbOpen=bucket.filter(function(p){ return p.st!=='paused'; });
+        var sbPaused=bucket.filter(function(p){ return p.st==='paused'; });
+        var sbHead=function(label,n){ return '<tr class="standby-sub"><td colspan="8" class="text-[10px] font-semibold text-slate-500 pt-3 pb-1 px-3">'+label+' · '+n+'</td></tr>'; };
+        bodyEl.innerHTML=(sbOpen.length?sbHead('無截止日 / 手動釘選',sbOpen.length)+renderRows(sbOpen, false, scores, sec.key, currentTopId):'')
+          +(sbPaused.length?sbHead('暫停',sbPaused.length)+renderRows(sbPaused, false, scores, sec.key, currentTopId):'');
+      } else {
+        bodyEl.innerHTML=renderRows(bucket, false, scores, sec.key, currentTopId);
+      }
     } else {
       secEl.style.display='none';
       bodyEl.innerHTML='';
@@ -6594,6 +6647,12 @@ function renderRows(list, isDone, scores, bucketKey, currentTopId) {
   var standbyCollapsed = localStorage.getItem('ft_standby_collapsed')!=='0'; // 預設摺疊
   // 若待命區內有任務正在計時，強制展開，避免「臨時抓待命任務計時卻看不到」
   if(buckets.standby.some(function(p){ return activeTimers[p.id]; })) standbyCollapsed=false;
+  if(pfOn) standbyCollapsed=false;   // 篩選中一律展開，避免符合的任務藏在摺疊區
+  var activeCollapsed = PROJ_ACTIVE_COLLAPSED && !pfOn && !buckets.active.some(function(p){ return activeTimers[p.id]; });
+  var activeWrap=document.getElementById('proj-active-wrap');
+  if(activeWrap) activeWrap.style.display=activeCollapsed?'none':'block';
+  var activeToggleLabel=document.getElementById('proj-active-toggle');
+  if(activeToggleLabel) activeToggleLabel.textContent=activeCollapsed?'展開 ▾':'收合 ▴';
   var standbyWrap=document.getElementById('proj-standby-wrap');
   var standbyToggleLabel=document.getElementById('proj-standby-toggle');
   if(standbyWrap){
@@ -6601,7 +6660,9 @@ function renderRows(list, isDone, scores, bucketKey, currentTopId) {
     if(standbyToggleLabel) standbyToggleLabel.textContent=standbyCollapsed?'展開 ▾':'收合 ▴';
   }
   
-  document.getElementById('proj-empty').style.display=anyActive?'none':'block';
+  var projEmpty=document.getElementById('proj-empty');
+  projEmpty.style.display=anyActive?'none':'block';
+  projEmpty.textContent=pfOn?'沒有符合篩選的進行中任務':'尚無進行中任務';
 
   var doneHtml = renderRows(donePjs, true);
   document.getElementById('done-proj-body').innerHTML = doneHtml;
@@ -6622,6 +6683,59 @@ function renderRows(list, isDone, scores, bucketKey, currentTopId) {
   if(window.ThumbKit) ThumbKit.hydrateSoon();
 }
 
+// ===== 任務列表篩選（只存在記憶體，重新整理即清空；不改資料、不上傳） =====
+var PROJ_FILTER = {q:'', grp:'', type:'', tag:''};
+var PROJ_ACTIVE_COLLAPSED = false;
+var _pfInputTimer = null;
+function projFilterActive(){ return !!(PROJ_FILTER.q || PROJ_FILTER.grp || PROJ_FILTER.type || PROJ_FILTER.tag); }
+function projFilterMatch(p){
+  if(!projFilterActive()) return true;
+  if(typeof activeTimers !== 'undefined' && activeTimers[p.id]) return true;   // 計時中一律顯示
+  var f = PROJ_FILTER;
+  if(f.q){
+    var q = f.q.toLowerCase();
+    if(String(p.name||'').toLowerCase().indexOf(q) === -1) return false;
+  }
+  if(f.grp){
+    if(f.grp === '__none__'){ if(p.gid) return false; }
+    else if(String(p.gid||'') !== f.grp) return false;
+  }
+  if(f.type && String(p.type||'') !== f.type) return false;
+  if(f.tag && !(p.tags||[]).some(function(t){ return String(t) === f.tag; })) return false;
+  return true;
+}
+function fillProjFilterOpts(){
+  var o = function(v, label, cur){ return '<option value="'+esc(String(v))+'"'+(String(v)===cur?' selected':'')+'>'+esc(label)+'</option>'; };
+  var gEl = document.getElementById('pf-grp'), tEl = document.getElementById('pf-type'), tgEl = document.getElementById('pf-tag');
+  if(gEl){
+    var used = {}; PJ.forEach(function(p){ if(p.gid) used[String(p.gid)] = 1; });
+    var gs = GRPS.filter(function(g){ return g.st !== 'done' || used[String(g.id)] || String(g.id) === PROJ_FILTER.grp; });
+    gEl.innerHTML = o('', '全部專案', PROJ_FILTER.grp) + gs.map(function(g){ return o(g.id, g.name + (g.st === 'done' ? '（已完成）' : ''), PROJ_FILTER.grp); }).join('') + o('__none__', '獨立任務（無專案）', PROJ_FILTER.grp);
+  }
+  if(tEl) tEl.innerHTML = o('', '全部類型', PROJ_FILTER.type) + CATS.map(function(c){ return o(c.id, c.name, PROJ_FILTER.type); }).join('');
+  if(tgEl){
+    tgEl.style.display = TAGS.length ? '' : 'none';
+    tgEl.innerHTML = o('', '全部標籤', PROJ_FILTER.tag) + TAGS.map(function(t){ return o(t.id, t.name, PROJ_FILTER.tag); }).join('');
+  }
+}
+function setProjFilter(){
+  var v = function(id){ var el = document.getElementById(id); return el ? el.value : ''; };
+  PROJ_FILTER = {q:v('pf-q').trim(), grp:v('pf-grp'), type:v('pf-type'), tag:v('pf-tag')};
+  rProj();
+}
+function onProjFilterInput(){
+  if(_pfInputTimer) clearTimeout(_pfInputTimer);
+  _pfInputTimer = setTimeout(setProjFilter, 150);
+}
+function clearProjFilter(){
+  PROJ_FILTER = {q:'', grp:'', type:'', tag:''};
+  var q = document.getElementById('pf-q'); if(q) q.value = '';
+  rProj();
+}
+function toggleActiveSec(){
+  PROJ_ACTIVE_COLLAPSED = !PROJ_ACTIVE_COLLAPSED;
+  rProj();
+}
 function toggleStandby(){
   var cur = localStorage.getItem('ft_standby_collapsed')!=='0';
   localStorage.setItem('ft_standby_collapsed', cur?'0':'1');
