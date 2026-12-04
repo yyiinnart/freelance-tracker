@@ -478,7 +478,7 @@ tbody tr[onclick]:hover td{background:var(--paint-19-31-46-1000-fill);}
 .cfg-switch:focus-visible{outline:2px solid var(--paint-96-165-250-1000-line);outline-offset:2px;}
 /* ⓘ 說明提示 */
 .cfg-info{position:relative;display:inline-flex;align-items:center;justify-content:center;width:14px;height:14px;border-radius:50%;border:1px solid var(--paint-71-85-105-1000-line);color:var(--paint-100-116-139-1000-ink);font-size:9px;font-weight:700;font-style:italic;font-family:Georgia,serif;cursor:help;flex-shrink:0;line-height:1;}
-.cfg-info.tip-r::after{left:auto;right:-6px;}
+.cfg-info.tip-r::after{left:auto;right:-6px;}.cfg-info.tip-multi::after{white-space:pre-line;max-width:min(340px,80vw);}
 .cfg-info{text-transform:none;letter-spacing:0;vertical-align:middle;}
 .cfg-info:hover,.cfg-info:focus{color:var(--paint-203-213-225-1000-ink);border-color:var(--paint-148-163-184-1000-line);outline:none;}
 .cfg-info::after{content:attr(data-tip);position:absolute;left:-6px;top:calc(100% + 8px);z-index:40;width:max-content;max-width:min(280px,72vw);padding:8px 11px;border-radius:8px;background:var(--paint-30-41-59-1000-fill);border:1px solid var(--paint-51-65-85-1000-line);box-shadow:0 10px 24px var(--paint-0-0-0-450-shadow);color:var(--paint-203-213-225-1000-ink);font:400 11px/1.6 -apple-system,BlinkMacSystemFont,'Segoe UI','PingFang TC',sans-serif;white-space:normal;opacity:0;visibility:hidden;transform:translateY(-2px);transition:opacity .12s,transform .12s,visibility .12s;pointer-events:none;}
@@ -1484,7 +1484,7 @@ html[data-mod-off~="batch"] [data-mod="batch"]{display:none !important;}
           <div id="cfg-fexp" class="cfg-card" data-mod="fexp">
             <div class="cfg-card-head">
               <div class="min-w-0">
-                <div class="cfg-card-title">固定支出<span class="cfg-info" tabindex="0" role="note" data-tip="年繳項目自動除以 12 分攤。調整金額時可指定生效月份，之前的月份維持原金額；不再支付的項目，在編輯裡設定截止月份即可。">i</span></div>
+                <div class="cfg-card-title">固定支出<span class="cfg-info tip-multi" tabindex="0" role="note" data-tip="年繳項目會自動除以 12 分攤到每個月。&#10;&#10;【改金額】在「編輯」改了金額，會請你選：&#10;・更正金額：之前打錯了，直接改掉目前這段。&#10;・從某個月起調價：之前的月份維持舊金額。&#10;&#10;【不再支付】在「編輯」設定截止月份（截止月本身仍會計入），清空就恢復持續。&#10;&#10;【改錯了】&#10;・調價月份選錯：在「編輯」按「撤銷上次調價」，再重新調一次。&#10;・刪除、壓平：無法復原。只能用之前的備份 JSON 匯入整份還原，之後的修改會一起被覆蓋。">i</span></div>
                 <div class="cfg-row-desc">每月自動計入儀表板的「當月總支出」</div>
               </div>
               <span id="fexp-sum" class="text-xs text-slate-400 font-mono flex-shrink-0"></span>
@@ -7671,7 +7671,7 @@ function rFixedExp(){
   } else {
     box.innerHTML=groups.map(function(g){
       var it=g.latest, ended=!!(it.to && it.to<curMon);
-      var meta='自 '+g.first.from+' 起'+(it.to?('，'+(ended?'已於 '+it.to+' 結束':'至 '+it.to+' 止')):'')+(g.versions.length>1?'，曾調整 '+(g.versions.length-1)+' 次':'');
+      var meta='自 '+g.first.from+' 起'+(g.versions.length>1?'，目前金額自 '+it.from+' 起':'')+(it.to?('，'+(ended?'已於 '+it.to+' 結束':'至 '+it.to+' 止')):'')+(g.versions.length>1?'，曾調整 '+(g.versions.length-1)+' 次':'');
       return '<div class="flex items-center justify-between gap-3 py-2 border-b border-slate-800/60 last:border-0'+(ended?' opacity-50':'')+'">'+
         '<div class="min-w-0"><div class="text-sm text-slate-200 truncate">'+esc(it.name)+'</div>'+
         '<div class="text-[10px] text-slate-500">'+meta+'</div></div>'+
@@ -7727,27 +7727,96 @@ function addFixedExp(){
   }, '新增');
   setTimeout(function(){ var el=document.getElementById('fx-name'); if(el) el.focus(); },50);
 }
+// 編輯表單：改了金額／週期時，必須選「更正金額」或「從某個月起調價」（不給預設，避免選錯）
+function fexpEditFormHtml(g){
+  var it=g.latest, curMon=toLocalDate().slice(0,7), lf=fexpLastFlat();
+  var minRaise=fexpNextMon(it.from);
+  if(lf && fexpNextMon(lf)>minRaise) minRaise=fexpNextMon(lf);
+  var defRaise=curMon>=minRaise?curMon:minRaise;
+  var hist=g.versions.map(function(v){
+    var range=v.to?(v.from+'～'+v.to):(v.from+' 起');
+    return '<div class="flex justify-between gap-3"><span>'+range+'</span><span class="font-mono">'+fexpAmtLabel(v)+(v===it?' <span class="text-blue-400">（目前）</span>':'')+'</span></div>';
+  }).join('');
+  return '<div class="space-y-3">'+
+    '<div><label class="text-xs text-slate-500 block mb-1">名稱</label><input id="fx-name" type="text" class="inp" value="'+esc(it.name)+'"></div>'+
+    '<div class="flex gap-2 items-end"><div class="flex-1"><label class="text-xs text-slate-500 block mb-1">金額（NT$）</label><input id="fx-amt" type="number" inputmode="numeric" class="inp" value="'+it.amt+'" oninput="fexpModeSync()"></div>'+
+    '<div><label class="text-xs text-slate-500 block mb-1">週期</label><select id="fx-cycle" class="inp" onchange="fexpModeSync()"><option value="m"'+(it.cycle==='y'?'':' selected')+'>每月</option><option value="y"'+(it.cycle==='y'?' selected':'')+'>每年（攤提）</option></select></div></div>'+
+    '<div id="fx-mode-box" class="rounded-lg border border-slate-700 p-3 space-y-2" style="display:none">'+
+      '<p class="text-xs text-slate-400">金額有變動，這次是哪一種？</p>'+
+      '<label class="flex items-start gap-2 text-xs text-slate-300 cursor-pointer"><input type="radio" name="fx-mode" value="fix" onchange="fexpModeSync()" class="mt-0.5"><span><b>更正金額</b>：之前打錯了，直接改掉目前這段（'+it.from+' 起）的金額，不會拆段。</span></label>'+
+      '<label class="flex items-start gap-2 text-xs text-slate-300 cursor-pointer"><input type="radio" name="fx-mode" value="raise" onchange="fexpModeSync()" class="mt-0.5"><span><b>從某個月起調價</b>：之前的月份維持舊金額。</span></label>'+
+      '<div id="fx-from-wrap" style="display:none"><label class="text-xs text-slate-500 block mb-1">新金額從哪個月開始</label><input id="fx-from" type="month" class="inp" value="'+defRaise+'" min="'+minRaise+'" placeholder="YYYY-MM">'+
+        '<p class="text-[10px] text-slate-600 mt-1">最早可選 '+minRaise+'。要從更早開始，請改選「更正金額」。</p></div>'+
+    '</div>'+
+    '<div><label class="text-xs text-slate-500 block mb-1">截止月份（選填）</label><input id="fx-to" type="month" class="inp" value="'+(it.to||'')+'" placeholder="留空表示持續">'+
+      '<p class="text-[10px] text-slate-600 mt-1">整筆最後一個計入的月份（該月仍會計入）；留空＝持續。</p></div>'+
+    '<div class="rounded-lg bg-slate-900/40 border border-slate-800 p-3 text-[11px] text-slate-400 space-y-1"><div class="text-[10px] text-slate-500 mb-1">金額歷史</div>'+hist+
+      (g.versions.length>1?'<div class="pt-2"><button type="button" class="text-[11px] text-slate-500 hover:text-amber-400" onclick="fexpUndoLastRaise(\''+g.gid+'\')">↶ 撤銷上次調價</button></div>':'')+
+    '</div>'+
+  '</div>';
+}
+var _fxEditOrig=null;
+function fexpModeSync(){
+  if(!_fxEditOrig) return;
+  var amtEl=document.getElementById('fx-amt'), cyEl=document.getElementById('fx-cycle');
+  var box=document.getElementById('fx-mode-box'), fromWrap=document.getElementById('fx-from-wrap');
+  if(!amtEl||!cyEl||!box) return;
+  var amt=Math.round(parseFloat(amtEl.value));
+  var changed=(!isNaN(amt) && amt!==_fxEditOrig.amt) || (cyEl.value==='y'?'y':'m')!==_fxEditOrig.cycle;
+  box.style.display=changed?'':'none';
+  var sel=document.querySelector('input[name="fx-mode"]:checked');
+  if(fromWrap) fromWrap.style.display=(changed && sel && sel.value==='raise')?'':'none';
+}
 function editFixedExp(gid){
   var g=fexpGroups().filter(function(x){ return x.gid===gid; })[0]; if(!g) return;
   var it=g.latest;
-  openModal('編輯固定支出', fexpFormHtml(it, false), function(){
-    var f=fexpReadForm(); if(!f) return false;
-    var amtChanged=(f.amt!==it.amt || f.cycle!==it.cycle);
-    var split=amtChanged && f.from>it.from;
-    var minFrom=split?f.from:it.from;
-    if(f.to && f.to<minFrom){ alert('截止月份不能早於 '+minFrom); return false; }
-    // 名稱：全部版本一起改
-    g.versions.forEach(function(v){ v.name=f.name; });
-    if(split){
-      it.to=fexpPrevMon(f.from);
+  _fxEditOrig={amt:it.amt, cycle:it.cycle==='y'?'y':'m'};
+  openModal('編輯固定支出', fexpEditFormHtml(g), function(){
+    var name=(document.getElementById('fx-name').value||'').trim();
+    var amtRaw=parseFloat(document.getElementById('fx-amt').value);
+    var cycle=document.getElementById('fx-cycle').value==='y'?'y':'m';
+    var to=(document.getElementById('fx-to').value||'').trim()||null;
+    if(!name){ alert('請填寫名稱'); return false; }
+    if(isNaN(amtRaw)||amtRaw<=0){ alert('請填寫大於 0 的金額'); return false; }
+    if(to && !fexpValidMon(to)){ alert('截止月份格式請用 YYYY-MM，或留空'); return false; }
+    var amt=Math.round(amtRaw);
+    var amtChanged=(amt!==it.amt || cycle!==(it.cycle==='y'?'y':'m'));
+    var modeEl=document.querySelector('input[name="fx-mode"]:checked');
+    var mode=amtChanged?(modeEl?modeEl.value:''):'';
+    if(amtChanged && !mode){ alert('金額有變動，請選擇「更正金額」或「從某個月起調價」'); return false; }
+    if(mode==='raise'){
+      var from=(document.getElementById('fx-from').value||'').trim();
+      if(!fexpValidMon(from)){ alert('調價月份格式請用 YYYY-MM'); return false; }
+      if(from<=it.from){ alert('調價月份要晚於目前這段的起始月 '+it.from+'。\n要從更早開始，請改選「更正金額」。'); return false; }
+      var lf=fexpLastFlat();
+      if(lf && from<=lf){ alert(lf+' 以前的月份已壓平，調價月份請選 '+fexpNextMon(lf)+' 以後'); return false; }
+      if(to && to<from){ alert('截止月份不能早於調價月份 '+from); return false; }
+      g.versions.forEach(function(v){ v.name=name; });
+      it.to=fexpPrevMon(from);
       var id=Date.now();
-      FEXP.push({id:id, gid:gid, name:f.name, amt:f.amt, cycle:f.cycle, from:f.from, to:f.to});
+      FEXP.push({id:id, gid:gid, name:name, amt:amt, cycle:cycle, from:from, to:to});
     } else {
-      // 沒改金額，或生效月不晚於此版本起始（視為更正）→ 直接改此版本
-      it.amt=f.amt; it.cycle=f.cycle; it.to=f.to;
+      if(to && to<it.from){ alert('截止月份不能早於 '+it.from); return false; }
+      g.versions.forEach(function(v){ v.name=name; });
+      if(mode==='fix'){ it.amt=amt; it.cycle=cycle; }
+      it.to=to;
     }
+    _fxEditOrig=null;
     save(); rFixedExp(); renderDash();
   }, '儲存');
+}
+// 撤銷最近一次調價：移除最新一段，前一段恢復到原本的截止月份
+function fexpUndoLastRaise(gid){
+  var g=fexpGroups().filter(function(x){ return x.gid===gid; })[0];
+  if(!g || g.versions.length<2) return;
+  var last=g.latest, prev=g.versions[g.versions.length-2];
+  if(!confirm('撤銷「'+last.name+'」最近一次調價？\n\n'+last.from+' 起的 NT$ '+Math.round(last.amt).toLocaleString()+' 會移除，改回 NT$ '+Math.round(prev.amt).toLocaleString()+'（'+prev.from+' 起）。')) return;
+  prev.to=last.to||null;
+  FEXP=FEXP.filter(function(x){ return x!==last; });
+  _fxEditOrig=null;
+  save(); rFixedExp(); renderDash();
+  closeModal();
+  showToast('已撤銷上次調價','green');
 }
 function delFixedExp(gid){
   var g=fexpGroups().filter(function(x){ return x.gid===gid; })[0]; if(!g) return;
