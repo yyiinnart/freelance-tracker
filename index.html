@@ -3841,6 +3841,15 @@ function setBucketTarget(p, targetBucket){
     showToast('已移至「'+bucketLabel(targetBucket)+'」（手動分類）','green');
   }
 }
+// 一鍵釘到本週焦點（不需拖曳，篩選中也能用）；暫停中的任務先自動改為進行中
+function pinToFocus(id){
+  var p=pBy(id); if(!p) return;
+  var wasPaused = p.st==='paused';
+  if(wasPaused) setProjectStatus(p,'active');
+  setBucketTarget(p,'focus');
+  if(wasPaused) showToast('已改為進行中，並移至「本週焦點」','green');
+  save(); rProj();
+}
 // 清除手動分類，回歸自動推導
 function clearBucketOverride(id){
   var p=pBy(id); if(!p) return;
@@ -3870,7 +3879,7 @@ function openModal(t,b,cb,okLabel,infoOnly){
   if(typeof b==='string')mb.innerHTML='<p class="text-sm text-slate-400">'+b+'</p>';else mb.innerHTML=b;
   document.getElementById('modal-ok').textContent=okLabel||'確認';
   MCB=cb;
-  var cancelBtn=document.querySelector('#modal .btn:not(#modal-ok)');
+  var cancelBtn=document.querySelector('#modal .btn:not(#modal-ok):not(#modal-extra)');
   if(cancelBtn) cancelBtn.style.display=infoOnly?'none':'';
   var extraBtn=document.getElementById('modal-extra');
   if(extraBtn){ extraBtn.style.display='none'; extraBtn.onclick=null; extraBtn.removeAttribute('title'); }
@@ -6458,6 +6467,7 @@ function renderRows(list, isDone, scores, bucketKey, currentTopId) {
                 ${timerBtn ? timerBtn : '<div class="h-[26px]"></div>'}
                 <div class="flex items-center gap-1">
                   <button class="btn btn-sm bg-slate-800/50 border-slate-700/50 text-emerald-400 hover:bg-slate-700 px-2 py-1 text-[11px]" onclick="quickComplete(${p.id})" title="直接結案">✔ 結案</button>
+                  ${bucketKey && bucketKey !== 'focus' ? `<button class="text-slate-500 hover:text-amber-400 px-1.5" onclick="pinToFocus(${p.id})" title="釘到本週焦點${p.st === 'paused' ? '（會自動改為進行中）' : ''}">📌</button>` : ''}
                   <button class="text-slate-500 hover:text-slate-300 px-1.5" onclick="editProj(${p.id})" title="編輯">✎</button>
                   <button class="text-slate-600 hover:text-red-400 px-1.5" onclick="delProj(${p.id})" title="刪除">🗑</button>
                 </div>
@@ -6595,11 +6605,20 @@ function renderRows(list, isDone, scores, bucketKey, currentTopId) {
   // 分桶時保持 PJ 原始順序（使用者拖曳的順序），讓拖曳有意義
   var buckets={focus:[], active:[], standby:[]};
   var scores={};
-  activePjs.forEach(function(p){
+  // 篩選不套用到「本週焦點」：焦點區永遠完整顯示，方便把篩出來的卡片拖／釘進去
+  var bucketSrc = PJ.filter(function(p){ return p.st !== 'done' && (!isManager || isSelfTask(p)); });
+  bucketSrc.forEach(function(p){
     var s=urgencyScore(p);
+    if(s.bucket!=='focus' && !projFilterMatch(p)) return;
     scores[p.id]=s;
     buckets[s.bucket].push(p);
   });
+  if(pfOn){
+    var pfShown = buckets.focus.length + buckets.active.length + buckets.standby.length
+      + (isManager ? allActive.filter(isDelegated).length : 0);
+    var pfCntEl = document.getElementById('pf-count');
+    if(pfCntEl) pfCntEl.textContent = '顯示 ' + pfShown + ' / ' + totalActiveN;
+  }
   // 計時中的任務「視覺上」浮到其所屬分區頂端（穩定排序，不更動 PJ 陣列／不寫入，
   // 停止計時即回到拖曳原位）。解決：臨時抓任務計時時看不到、不置頂的問題。
   ['focus','active','standby'].forEach(function(k){
@@ -6629,15 +6648,7 @@ function renderRows(list, isDone, scores, bucketKey, currentTopId) {
       anyActive=true;
       secEl.style.display='block';
       cntEl.textContent='('+bucket.length+') '+sec.hint;
-      if(sec.key==='standby'){
-        var sbOpen=bucket.filter(function(p){ return p.st!=='paused'; });
-        var sbPaused=bucket.filter(function(p){ return p.st==='paused'; });
-        var sbHead=function(label,n){ return '<tr class="standby-sub"><td colspan="8" class="text-[10px] font-semibold text-slate-500 pt-3 pb-1 px-3">'+label+' · '+n+'</td></tr>'; };
-        bodyEl.innerHTML=(sbOpen.length?sbHead('無截止日 / 手動釘選',sbOpen.length)+renderRows(sbOpen, false, scores, sec.key, currentTopId):'')
-          +(sbPaused.length?sbHead('暫停',sbPaused.length)+renderRows(sbPaused, false, scores, sec.key, currentTopId):'');
-      } else {
-        bodyEl.innerHTML=renderRows(bucket, false, scores, sec.key, currentTopId);
-      }
+      bodyEl.innerHTML=renderRows(bucket, false, scores, sec.key, currentTopId);
     } else {
       secEl.style.display='none';
       bodyEl.innerHTML='';
