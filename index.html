@@ -624,6 +624,7 @@ html[data-mod-off~="batch"] [data-mod="batch"]{display:none !important;}
     <h3 id="modal-title" class="text-base font-semibold text-white mb-4"></h3>
     <div id="modal-body" class="mb-6"></div>
     <div class="flex justify-end gap-3">
+      <button id="modal-del" type="button" class="text-xs text-slate-500 hover:text-red-400 px-2 transition-colors" style="display:none">刪除任務</button>
       <button id="modal-extra" type="button" class="btn hover:bg-slate-800 mr-auto" style="display:none"></button>
       <button class="btn hover:bg-slate-800" onclick="closeModal()">取消</button>
       <button id="modal-ok" class="btn btn-solid" onclick="modalConfirm()">確認</button>
@@ -677,7 +678,7 @@ html[data-mod-off~="batch"] [data-mod="batch"]{display:none !important;}
   <div id="v-proj">
     <div class="hint-bar flex flex-col gap-1">
       <div><strong>建立任務</strong>：輸入名稱後點「+ 建立」，其餘欄位（截止日、合約金額、標籤等）可事後點「✎ 編輯」補填。</div>
-      <div><strong>計時器</strong>：每次只能有一個執行中任務，點擊任務列的播放鍵啟動；停止時自動寫入工時紀錄。拖曳前方「☰」可調整順序；跨區拖曳（如拖進焦點區）即可手動改分類，標 📌 者為手動指定，點 ✕ 恢復自動。</div>
+      <div><strong>計時器</strong>：每次只能有一個執行中任務，點擊任務列的播放鍵啟動；停止時自動寫入工時紀錄。拖曳前方「☰」可調整順序；跨區拖曳（如拖進焦點區）或按圖釘鈕即可手動改分類（暫停中的任務會自動改為進行中），標「手動」者為手動指定，點 ✕ 恢復自動。刪除任務請在編輯視窗左下角。</div>
     </div>
     <div id="rem-today-banner"></div>
 
@@ -3841,6 +3842,11 @@ function setBucketTarget(p, targetBucket){
     showToast('已移至「'+bucketLabel(targetBucket)+'」（手動分類）','green');
   }
 }
+// 線條圖釘圖示：跟著文字顏色，不用彩色 emoji（emoji 在 Windows 固定紅色、太搶眼）
+function pinSvg(size){
+  size = size || 14;
+  return '<svg viewBox="0 0 24 24" width="'+size+'" height="'+size+'" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="display:inline-block;vertical-align:-2px"><path d="M9 3h6l-1 6 3 3v2H7v-2l3-3z"/><path d="M12 14v7"/></svg>';
+}
 // 一鍵釘到本週焦點（不需拖曳，篩選中也能用）；暫停中的任務先自動改為進行中
 function pinToFocus(id){
   var p=pBy(id); if(!p) return;
@@ -3879,10 +3885,12 @@ function openModal(t,b,cb,okLabel,infoOnly){
   if(typeof b==='string')mb.innerHTML='<p class="text-sm text-slate-400">'+b+'</p>';else mb.innerHTML=b;
   document.getElementById('modal-ok').textContent=okLabel||'確認';
   MCB=cb;
-  var cancelBtn=document.querySelector('#modal .btn:not(#modal-ok):not(#modal-extra)');
+  var cancelBtn=document.querySelector('#modal .btn:not(#modal-ok):not(#modal-extra):not(#modal-del)');
   if(cancelBtn) cancelBtn.style.display=infoOnly?'none':'';
   var extraBtn=document.getElementById('modal-extra');
   if(extraBtn){ extraBtn.style.display='none'; extraBtn.onclick=null; extraBtn.removeAttribute('title'); }
+  var delBtn=document.getElementById('modal-del');
+  if(delBtn){ delBtn.style.display='none'; delBtn.onclick=null; }
   document.getElementById('modal').classList.remove('hidden');
 }
 function closeModal(){document.getElementById('modal').classList.add('hidden');MCB=null;}
@@ -5270,6 +5278,11 @@ function editProj(id) {
     dupBtn.onclick=function(){ dupProjFromForm(id); };
     dupBtn.style.display='';
   }
+  var delTaskBtn=document.getElementById('modal-del');
+  if(delTaskBtn){
+    delTaskBtn.onclick=function(){ delProj(id); if(!pBy(id)) closeModal(); };   // 確認後真的刪了才關視窗
+    delTaskBtn.style.display='';
+  }
   if(TAGS.length) setTimeout(()=> { buildTagDD('ep-tag-dd','ep'); setCheckedTags('ep',p.tags); },0);
   setTimeout(()=>{ toggleNonBillable('ep'); },0);
 }
@@ -6436,7 +6449,6 @@ function renderRows(list, isDone, scores, bucketKey, currentTopId) {
                 <div class="flex items-center gap-1">
                   <button class="btn btn-sm bg-slate-800/50 border-slate-700/50 text-sky-400 hover:bg-slate-700 px-2 py-1 text-[11px]" onclick="quickReopen(${p.id})" title="重新開啟">↺ 重啟</button>
                   <button class="text-slate-500 hover:text-slate-300 px-1.5" onclick="editProj(${p.id})" title="編輯">✎</button>
-                  <button class="text-slate-600 hover:text-red-400 px-1.5" onclick="delProj(${p.id})" title="刪除">🗑</button>
                 </div>
               </div>
             `;
@@ -6448,7 +6460,6 @@ function renderRows(list, isDone, scores, bucketKey, currentTopId) {
                 <div class="flex items-center gap-1">
                   <button class="btn btn-sm bg-slate-800/30 border-slate-700/30 text-slate-500 hover:text-slate-300 hover:bg-slate-700 px-2 py-1 text-[11px]" onclick="quickReopen(${p.id})" title="重新開啟">↺ 重啟</button>
                   <button class="text-slate-600 hover:text-slate-400 px-1.5" onclick="editProj(${p.id})" title="編輯">✎</button>
-                  <button class="text-slate-700 hover:text-red-400 px-1.5" onclick="delProj(${p.id})" title="刪除">🗑</button>
                 </div>
               </div>
             `;
@@ -6467,16 +6478,15 @@ function renderRows(list, isDone, scores, bucketKey, currentTopId) {
                 ${timerBtn ? timerBtn : '<div class="h-[26px]"></div>'}
                 <div class="flex items-center gap-1">
                   <button class="btn btn-sm bg-slate-800/50 border-slate-700/50 text-emerald-400 hover:bg-slate-700 px-2 py-1 text-[11px]" onclick="quickComplete(${p.id})" title="直接結案">✔ 結案</button>
-                  ${bucketKey && bucketKey !== 'focus' ? `<button class="text-slate-500 hover:text-amber-400 px-1.5" onclick="pinToFocus(${p.id})" title="釘到本週焦點${p.st === 'paused' ? '（會自動改為進行中）' : ''}">📌</button>` : ''}
+                  ${bucketKey && bucketKey !== 'focus' ? `<button class="text-slate-500 hover:text-amber-400 px-1.5" onclick="pinToFocus(${p.id})" title="釘到本週焦點${p.st === 'paused' ? '（會自動改為進行中）' : ''}">${pinSvg(14)}</button>` : ''}
                   <button class="text-slate-500 hover:text-slate-300 px-1.5" onclick="editProj(${p.id})" title="編輯">✎</button>
-                  <button class="text-slate-600 hover:text-red-400 px-1.5" onclick="delProj(${p.id})" title="刪除">🗑</button>
                 </div>
               </div>
             `;
         }
         
         var topBadge = isTop ? `<span class=\"badge bg-blue-900 text-blue-200 border border-blue-700 mb-1 scale-90 origin-left shadow-sm\">當前執行</span><br>` : '';
-        var ovBadge = (urg && urg.overridden && !isDone) ? `<span class=\"badge bg-slate-800 text-amber-400/90 border border-amber-700/40 mb-1 scale-90 origin-left cursor-pointer\" onclick=\"clearBucketOverride(${p.id});event.stopPropagation()\" title=\"此任務已手動指定分區，點擊恢復自動分類\">📌 手動 ✕</span> ` : '';
+        var ovBadge = (urg && urg.overridden && !isDone) ? `<span class=\"badge bg-slate-800 text-amber-400/90 border border-amber-700/40 mb-1 scale-90 origin-left cursor-pointer\" onclick=\"clearBucketOverride(${p.id});event.stopPropagation()\" title=\"此任務已手動指定分區，點擊恢復自動分類\">${pinSvg(11)} 手動 ✕</span> ` : '';
 
         var urgBadge = '';
         if(urg && !isDone){
