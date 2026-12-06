@@ -10929,7 +10929,7 @@ function schedProvisionalEst(p){
 // 最近一次試算用到的有效總預估（含階段加總、暫估），供等效時薪換算
 var SCHED_EFF_EST = {};
 
-var SCHED_MIN_CHUNK = 4;     // 單日單案最低時數
+var SCHED_MIN_CHUNK = 2;     // 單日單案最低時數
 var SCHED_HORIZON_DAYS = 400; // 模擬上限，防無窮迴圈
 
 function computeSchedule(extra, capOverride){
@@ -11931,8 +11931,8 @@ function renderSched(){
     }).join('、')+'：階段沒填工時、總預估已分配完，未納入排程</div>';
   }
   if(R.reserveList.length){
-    html += '<div class="text-[11px] text-slate-500 px-1 mb-2">常態保留：'+R.reserveList.map(function(p){
-      return '<span class="cursor-pointer underline decoration-dotted hover:text-slate-300" onclick="openDetail('+p.id+')">'+esc(p.name)+'</span> '+formatHrs(+p.reserveWk)+'/週';
+    html += '<div class="text-xs text-slate-400 px-1 mb-2"><span class="text-slate-300 font-semibold">常態保留：</span>'+R.reserveList.map(function(p){
+      return '<span class="cursor-pointer underline decoration-dotted hover:text-slate-200" onclick="openDetail('+p.id+')">'+esc(p.name)+'</span> <span class="font-mono text-slate-300">'+formatHrs(+p.reserveWk)+'</span>/週';
     }).join('、')+'</div>';
   }
   if(R.rsvMissing.length){
