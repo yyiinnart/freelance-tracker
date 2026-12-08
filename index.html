@@ -598,7 +598,7 @@ html[data-mod-off~="batch"] [data-mod="batch"]{display:none !important;}
 }
 </style>
 <link rel="stylesheet" href="theme-tokens.css?v=20261030-03">
-<link id="editorial-styles" rel="stylesheet" href="editorial.css?v=20261030-03">
+<link id="editorial-styles" rel="stylesheet" href="editorial.css?v=20261208-01">
 <script src="editorial.js?v=20261030-03" defer></script>
 <link rel="stylesheet" href="appearance-controls.css?v=20261105-01">
 <link rel="stylesheet" href="navy-glass.css?v=20261030-03">
@@ -684,6 +684,7 @@ html[data-mod-off~="batch"] [data-mod="batch"]{display:none !important;}
 
     <div class="editorial-create bg-slate-900/80 border border-slate-800/80 rounded-xl mb-8 shadow-sm">
       <div class="px-5 py-3 flex flex-wrap items-end gap-3">
+        <div class="create-title basis-full">＋ 新增任務</div>
         <div class="flex flex-col gap-1 flex-1 min-w-[180px]"><label class="text-[10px] text-slate-500 uppercase tracking-wider">任務名稱</label><input type="text" id="pj-name" class="inp py-2" placeholder="例如：主視覺插畫設計" onkeydown="if(event.key==='Enter')addProj()"></div>
         <div class="flex flex-col gap-1 w-28"><label class="text-[10px] text-slate-500 uppercase tracking-wider">類型</label><select id="pj-type" class="inp py-2" onchange="onQuickTypeChange()"></select></div>
         <div class="flex flex-col gap-1 w-36" id="pj-grp-wrap" data-mod="grp"><label class="text-[10px] text-slate-500 uppercase tracking-wider">群組</label><select id="pj-grp" class="inp py-2"></select></div>
@@ -792,7 +793,8 @@ html[data-mod-off~="batch"] [data-mod="batch"]{display:none !important;}
     </div>
 
     <div id="proj-filter-bar" class="flex items-center mb-4 flex-wrap gap-2">
-      <input id="pf-q" type="search" class="inp" style="width:180px;padding-top:4px;padding-bottom:4px;font-size:12px" placeholder="搜尋任務名稱" oninput="onProjFilterInput()" autocomplete="off">
+      <button type="button" class="pf-q-btn" onclick="document.getElementById('pf-q').focus()" title="篩選任務名稱" aria-label="篩選任務名稱"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h16l-6 7.5V18l-4 2v-7.5z"/></svg></button>
+      <input id="pf-q" type="search" class="inp" style="width:180px;padding-top:4px;padding-bottom:4px;font-size:12px" placeholder="篩選任務名稱" oninput="onProjFilterInput()" autocomplete="off">
       <select id="pf-grp" class="inp" style="width:auto;padding-top:4px;padding-bottom:4px;font-size:12px" onchange="setProjFilter()" title="所屬專案"></select>
       <select id="pf-type" class="inp" style="width:auto;padding-top:4px;padding-bottom:4px;font-size:12px" onchange="setProjFilter()" title="業務類型"></select>
       <select id="pf-tag" class="inp" style="width:auto;padding-top:4px;padding-bottom:4px;font-size:12px" onchange="setProjFilter()" title="標籤"></select>

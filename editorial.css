@@ -528,3 +528,20 @@ html:is([data-editorial-theme="dark"],[data-editorial-theme="light"]) #v-proj :i
  html:is([data-editorial-theme="dark"],[data-editorial-theme="light"]) #v-proj :is(#proj-sec-focus,#proj-sec-active,#proj-sec-standby)>div:first-child{padding:0 4px;gap:6px 8px}
  html:is([data-editorial-theme="dark"],[data-editorial-theme="light"]) #v-proj :is(#proj-sec-focus,#proj-sec-active,#proj-sec-standby) .proj-table tbody tr:last-child{border-bottom:0}
 }
+
+/* Create card vs list filter toolbar (direction 1). */
+html[data-editorial-theme] body:has(#v-proj:not(.hidden)) #v-proj .editorial-create{position:relative;background:var(--ed-surface);border:1px solid var(--ed-rule);border-radius:8px}
+html[data-editorial-theme] body:has(#v-proj:not(.hidden)) #v-proj .editorial-create::before{content:'';position:absolute;left:-1px;top:10px;bottom:10px;width:3px;border-radius:2px;background:var(--ed-accent)}
+html[data-editorial-theme] body:has(#v-proj:not(.hidden)) #v-proj .editorial-create>div:first-child{padding:14px 18px 16px 20px}
+#v-proj .editorial-create .create-title{font-size:12px;font-weight:600;letter-spacing:.04em;color:var(--ed-accent);margin-bottom:-2px}
+html[data-editorial-theme] body:has(#v-proj:not(.hidden)) #v-proj #proj-filter-bar{gap:4px 6px;padding-bottom:8px;border-bottom:1px solid var(--ed-rule)}
+#v-proj #proj-filter-bar .pf-q-btn{display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;border-radius:4px;color:var(--ed-muted);background:transparent}
+#v-proj #proj-filter-bar .pf-q-btn:hover{background:var(--ed-hover);color:var(--ed-text)}
+#v-proj #proj-filter-bar:has(#pf-q:not(:placeholder-shown)) .pf-q-btn{color:var(--ed-accent)}
+html[data-editorial-theme] body:has(#v-proj:not(.hidden)) #v-proj #proj-filter-bar #pf-q{transition:width .15s ease,opacity .15s ease}
+html[data-editorial-theme] body:has(#v-proj:not(.hidden)) #v-proj #proj-filter-bar #pf-q:placeholder-shown:not(:focus){width:0!important;min-width:0;padding-left:0;padding-right:0;margin-left:-6px;border-color:transparent;opacity:0}
+@media(hover:hover) and (pointer:fine){
+ html[data-editorial-theme] body:has(#v-proj:not(.hidden)) #v-proj #proj-filter-bar select.inp{background:transparent;border-color:transparent;color:var(--ed-muted);min-height:30px}
+ html[data-editorial-theme] body:has(#v-proj:not(.hidden)) #v-proj #proj-filter-bar select.inp:is(:hover,:focus){border-color:var(--ed-rule);color:var(--ed-text)}
+}
+@media(prefers-reduced-motion:reduce){#v-proj #proj-filter-bar #pf-q{transition:none}}
