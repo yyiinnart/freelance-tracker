@@ -3344,9 +3344,13 @@ function executeArchive(y, pjList, logList, payList, pids) {
 }
 // 回傳此任務「目前第一個未完成階段」的名稱，供工時自動標記。無階段或全完成則回 null。
 function currentPhaseName(p){
-  if(!p || !p.milestones || !p.milestones.length) return null;
-  var m = p.milestones.find(function(x){ return !x.done; });
+  var m = currentPhase(p);
   return m && m.name ? m.name : null;
+}
+// 回傳「目前第一個未完成階段」整個物件（含附註），無則回 null
+function currentPhase(p){
+  if(!p || !p.milestones || !p.milestones.length) return null;
+  return p.milestones.find(function(x){ return !x.done; }) || null;
 }
 
 /* ===== 階段名稱一致性工具 =====
@@ -3769,19 +3773,27 @@ function stopTimer(id, endTs, note){
   var p=pBy(id);
   if(p){
     var segs = splitTimerByDay(st, end);
-    var phase = currentPhaseName(p);
+    var curMs = currentPhase(p);
+    var phase = curMs && curMs.name ? curMs.name : null;
+    // 目前階段有附註就沿用為工時備註；沒有才用「計時器自動記錄」
+    var msNote = curMs && curMs.note ? String(curMs.note).trim() : '';
     var target = (mg && mg.pid === id) ? DLOGS.find(function(l){ return l.id === mg.logId && l.pid === id; }) : null;
-    var baseNote = note || '計時器自動記錄';
+    var baseNote = msNote ? (note ? msNote + '（手動指定結束時間）' : msNote) : (note || '計時器自動記錄');
+    // 合併比對用：去掉自動後綴、把「計時器自動記錄」視為空白，避免同名「雜事」但附註不同的階段被併在一起
+    var noteKey = function(n){
+      n = String(n || '').replace(/（跨日自動拆分）$/, '').replace(/（手動指定結束時間）$/, '');
+      return n.indexOf('計時器自動記錄') === 0 ? '' : n;
+    };
     segs.forEach(function(sg){
       var h = Math.round((sg.mins/60)*100)/100;
       if(h <= 0) return;
-      if(target && target.date === sg.date && (target.ms || '') === (phase || '')){
+      if(target && target.date === sg.date && (target.ms || '') === (phase || '') && noteKey(target.note) === msNote){
         target.hrs = Math.round((target.hrs + h)*100)/100;
         res.lastLogId = target.id; res.merged = true;
         target = null;
       } else {
         var nid = nextNumId();
-        DLOGS.push({id:nid,date:sg.date,pid:id,hrs:h,note: segs.length > 1 ? baseNote + '（跨日自動拆分）' : baseNote,ms:phase});
+        DLOGS.push({id:nid,date:sg.date,pid:id,hrs:h,note: (segs.length > 1 && !msNote) ? baseNote + '（跨日自動拆分）' : baseNote,ms:phase});
         res.lastLogId = nid;
       }
       res.hrs += h; res.n++;
