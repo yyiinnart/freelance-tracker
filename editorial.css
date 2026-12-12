@@ -552,3 +552,48 @@ html[data-editorial-theme] body:has(#v-proj:not(.hidden)) #v-proj #proj-filter-b
 
 /* 階段日期晚於合約截止日（迄）：詳情面板的日期欄標紅，三主題共用語意色 */
 body:has(:is(#v-proj,.editorial-page):not(.hidden)) #detail-panel .detail-ms-row input[type="date"].ms-after-edate{color:var(--ui-bad)}
+
+/* 任務一覽多選與批次倒排（第 6 步）：三主題共用設計變數 */
+#v-tag .tag-sel-col{width:40px;padding-left:8px!important;padding-right:0!important;text-align:center}
+#v-tag.no-sel .tag-sel-col{display:none}
+#v-tag .tag-sel-hit{display:inline-flex;align-items:center;justify-content:center;min-width:32px;min-height:32px;cursor:pointer}
+#v-tag .tag-sel-hit input{width:16px;height:16px;margin:0;accent-color:var(--ed-accent);cursor:pointer}
+#v-tag .tag-sel-hit input:focus-visible{outline:2px solid var(--ed-accent);outline-offset:2px}
+#v-tag tbody tr.is-selected>td{background:color-mix(in srgb,var(--ed-accent) 9%,transparent)}
+#v-tag .tag-sel-bar{position:sticky;top:8px;z-index:5;display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;margin:0 0 10px;padding:8px 10px 8px 14px;background:var(--ed-surface);border:1px solid var(--ed-rule);border-radius:8px}
+#v-tag .tag-sel-bar.hidden{display:none}
+#v-tag .tag-sel-count{margin-right:auto;font-size:12px;color:var(--ed-text);font-variant-numeric:tabular-nums}
+#v-tag .tag-batch-list{margin:0 0 14px;border-top:1px solid var(--ed-rule)}
+#v-tag .tag-batch-list.hidden{display:none}
+#v-tag .tag-batch-row{display:flex;flex-wrap:wrap;align-items:center;gap:4px 14px;padding:8px 4px;border-bottom:1px solid var(--ed-rule);font-size:12px;color:var(--ed-muted);font-variant-numeric:tabular-nums}
+#v-tag .tag-batch-name{font-size:13px;font-weight:600;color:var(--ed-text)}
+#v-tag .tag-batch-row>button{margin-left:auto}
+#v-tag .tag-batch-row .is-bad{color:var(--ui-bad)}
+#v-tag .tag-batch-chip{display:inline-block;margin-left:8px;padding:0 6px;border:1px solid var(--ed-rule);border-radius:999px;font-size:10px;font-weight:400;line-height:16px;color:var(--ed-muted);white-space:nowrap;vertical-align:1px}
+#modal .bp-list{list-style:none;margin:0;padding:0;border:1px solid var(--ed-rule);border-radius:8px}
+#modal .bp-row{display:flex;align-items:center;gap:8px;padding:6px 6px 6px 8px;border-bottom:1px solid var(--ed-rule)}
+#modal .bp-row:last-child{border-bottom:0}
+#modal .bp-row.is-dragging{opacity:.45}
+#modal .bp-row.is-over{box-shadow:inset 0 2px 0 var(--ed-accent)}
+#modal .bp-grip{flex:none;color:var(--ed-muted);cursor:grab;user-select:none}
+#modal .bp-no{flex:none;width:18px;text-align:right;font-size:11px;color:var(--ed-muted);font-variant-numeric:tabular-nums}
+#modal .bp-main{flex:1;min-width:0}
+#modal .bp-name{overflow:hidden;font-size:13px;color:var(--ed-text);text-overflow:ellipsis;white-space:nowrap}
+#modal .bp-meta{font-size:11px;color:var(--ed-muted);font-variant-numeric:tabular-nums}
+#modal :is(.bp-meta,.bp-sum) .is-bad{color:var(--ui-bad)}
+#modal .bp-acts{display:flex;flex:none;gap:2px}
+#modal .bp-acts button{width:30px;height:30px;border-radius:4px;color:var(--ed-muted)}
+#modal .bp-acts button:not(:disabled):hover{background:var(--ed-hover);color:var(--ed-text)}
+#modal .bp-acts button:focus-visible{outline:2px solid var(--ed-accent);outline-offset:-2px}
+#modal .bp-acts button:disabled{opacity:.3;cursor:default}
+#modal .bp-sum{padding:8px 10px;border-left:3px solid var(--ed-rule);font-size:12px;color:var(--ed-text);background:color-mix(in srgb,var(--ed-surface) 60%,transparent)}
+#modal .bp-sum.is-good{border-left-color:var(--ui-good)}
+#modal .bp-sum.is-bad{border-left-color:var(--ui-bad)}
+#modal .bp-ch-list{margin-top:6px;max-height:180px;overflow:auto;border-top:1px solid var(--ed-rule)}
+#modal .bp-ch{display:flex;justify-content:space-between;gap:10px;padding:4px 2px;border-bottom:1px solid var(--ed-rule);font-size:11px;color:var(--ed-muted)}
+#modal .bp-ch-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--ed-text)}
+#modal .bp-ch>span:last-child{flex:none}
+@media(max-width:600px){
+ #modal .bp-meta{white-space:normal}
+ #modal .bp-ch{flex-direction:column;gap:0}
+}
