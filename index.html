@@ -598,7 +598,7 @@ html[data-mod-off~="batch"] [data-mod="batch"]{display:none !important;}
 }
 </style>
 <link rel="stylesheet" href="theme-tokens.css?v=20261030-03">
-<link id="editorial-styles" rel="stylesheet" href="editorial.css?v=20261208-01">
+<link id="editorial-styles" rel="stylesheet" href="editorial.css?v=20261213-01">
 <script src="editorial.js?v=20261030-03" defer></script>
 <link rel="stylesheet" href="appearance-controls.css?v=20261105-01">
 <link rel="stylesheet" href="navy-glass.css?v=20261030-03">
@@ -2285,6 +2285,18 @@ function deadlineInfo(edate, st){
   if(diff < 0) return {cls: 'dl-over', label: '逾期 ' + (-diff) + ' 天', days: diff};
   if(diff <= DL_CRIT) return {cls: 'dl-crit', label: '剩 ' + diff + ' 天', days: diff};
   return {cls: '', label: '剩 ' + diff + ' 天', days: diff};
+}
+// 階段日期晚於合約截止日（迄）：只看未完成且有日期的階段；任務已完成或沒有「迄」時不檢查
+function msAfterEdate(p){
+  if(!p || p.st==='done' || !p.edate || !p.milestones || !p.milestones.length) return [];
+  return p.milestones.filter(function(m){ return m && !m.done && m.date && m.date > p.edate; });
+}
+// 編輯階段日期、「迄」或存檔後呼叫：有晚於「迄」的階段就當場提示（只提示、不改資料）
+function warnMsAfterEdate(p){
+  var late = msAfterEdate(p);
+  if(!late.length) return;
+  var names = late.map(function(m){ return '「'+(m.name||'階段')+'」'+m.date; }).join('、');
+  showToast('⚠ '+names+' 晚於合約截止日 '+p.edate, 'amber');
 }
 function nextMilestone(p){
   if(!p.milestones||!p.milestones.length)return null;
@@ -4149,6 +4161,11 @@ function updateProjField(id, field, value) {
   if(!document.getElementById('v-tag').classList.contains('hidden')) rTagStats();
   // 觸發延遲同步
   save(); 
+  if(field === 'edate'){
+    // 詳情面板開著且有階段：重繪以更新「晚於迄」的紅字標示
+    if(CUR_DETAIL === id && (p.milestones||[]).length && document.getElementById('detail-panel').classList.contains('open')) openDetail(id);
+    warnMsAfterEdate(p);
+  }
 }
 
 // 優化 3：一鍵結清功能 (不自動結案)
@@ -5284,6 +5301,7 @@ function editProj(id) {
     p.sdate=document.getElementById('ep-sdate').value;p.edate=document.getElementById('ep-edate').value;
     if(TAGS.length)p.tags=getCheckedTags('ep');
     save();rProj();rGrp();syncSel();
+    warnMsAfterEdate(p);
   },'儲存');
   var dupBtn=document.getElementById('modal-extra');
   if(dupBtn){
@@ -5671,7 +5689,7 @@ function openDetail(id){
                   <input type="checkbox" class="accent-rose-500 w-3.5 h-3.5 cursor-pointer" ${m.hard?'checked':''} data-msf="hard" onchange="editMS(${id},${i},this)">
                   <span class="text-[9px] ${m.hard?'text-rose-400':'text-slate-600'}">硬截止</span>
                 </label>
-                <input type="date" class="bg-transparent hover:bg-slate-900/50 border border-transparent hover:border-slate-700 rounded px-1.5 py-1 text-xs outline-none ${m.done?'text-slate-500':'text-slate-400'} transition-colors" value="${m.date||''}" data-msf="date" onchange="editMS(${id},${i},this)">
+                <input type="date" class="bg-transparent hover:bg-slate-900/50 border border-transparent hover:border-slate-700 rounded px-1.5 py-1 text-xs outline-none ${msAfterEdate(p).indexOf(m)!==-1?'text-rose-400 ms-after-edate':(m.done?'text-slate-500':'text-slate-400')} transition-colors" value="${m.date||''}" data-msf="date" onchange="editMS(${id},${i},this)"${msAfterEdate(p).indexOf(m)!==-1?` title="晚於合約截止日 ${esc(p.edate)}" aria-invalid="true"`:''}>
                 <button class="text-slate-600 hover:text-red-400 px-1" onclick="delMS(${id},${i})">✕</button>
               </div>
             </div>
@@ -5693,6 +5711,11 @@ function openDetail(id){
             <div class="detail-ms-draft-actions"><button class="btn btn-sm bg-slate-800 border-slate-700 text-slate-300 hover:bg-slate-700 rounded-xl flex-shrink-0" onclick="addMS(${id})">儲存階段</button></div>
           </div>
         </details>
+        ${(function(){
+          var late=msAfterEdate(p);
+          if(!late.length) return '';
+          return '<div class="ms-after-edate-warn text-[10px] text-rose-400 mt-2 px-1"><span class="cursor-help" title="階段日期是內部目標，應落在合約截止日（迄）之前；請調整階段日期或「迄」">⚠ '+late.length+' 個階段晚於合約截止日 '+esc(p.edate)+'</span></div>';
+        })()}
         ${(function(){
           var msSum=(p.milestones||[]).reduce(function(s,m){return s+(+m.estHrs||0);},0);
           if(p.estHrs&&msSum>p.estHrs)return '<div class="text-[10px] text-amber-400 mt-2 px-1"><span class="cursor-help" title="請調高總預估或調低某階段">⚠ 階段加總 '+formatHrs(msSum)+' ＞ 總預估 '+formatHrs(p.estHrs)+'</span><button type="button" onclick="sumEstFromMS('+id+')" title="把總預估改為階段加總" class="underline decoration-dotted hover:text-sky-300 text-sky-400 ml-2">改為 '+formatHrs(msSum)+'</button></div>';
@@ -5888,6 +5911,7 @@ function addMS(pid){
   p.milestones.push(ms);
   p.milestones.sort(function(a,b){return(a.date||'9').localeCompare(b.date||'9');});
   save();rerenderActive();
+  warnMsAfterEdate(p);
 }
 function delMS(pid,idx){
   var p=pBy(pid);if(!p||!p.milestones)return;
@@ -5917,6 +5941,7 @@ function editMS(pid,idx,el){
   if(f==='hard')p.milestones[idx].hard=el.checked;
   if(f==='date'){p.milestones[idx].date=el.value;p.milestones.sort(function(a,b){return(a.date||'9').localeCompare(b.date||'9');});}
   save();rerenderActive();
+  if(f==='date') warnMsAfterEdate(p);
 }
 function sumEstFromMS(pid){
   var p=pBy(pid);if(!p)return;
@@ -11990,6 +12015,14 @@ function renderSched(){
     html += '<div class="text-[11px] text-slate-500 px-1 mb-1"><span class="cursor-help" title="已投入 ≥ 預估，或階段全數完成，不再排程">剩餘 0h：</span>'+R.spent.map(function(p){
       return '<span class="cursor-pointer underline decoration-dotted hover:text-slate-300" onclick="openDetail('+p.id+')" title="已投入 '+formatHrs(p.hrs||0)+' / 預估 '+formatHrs(p.estHrs||0)+'">'+esc(p.name)+'</span>';
     }).join('、')+'<span class="text-slate-600">　→ 若還沒做完，請至詳情上調預估工時</span></div>';
+  }
+  // 階段晚於合約截止日（迄）：所有未完成任務都檢查，不限是否參與排程
+  var msLateProj = (PJ||[]).filter(function(p){ return msAfterEdate(p).length > 0; });
+  if(msLateProj.length){
+    html += '<div class="ms-after-edate-cal text-[11px] text-rose-400 px-1 mb-1"><span class="cursor-help" title="這些任務有未完成的階段日期晚於合約截止日（迄）。階段日期不會自動調整，請到詳情修改階段日期或「迄」">⚠ 階段晚於合約截止日：</span>'+msLateProj.map(function(p){
+      var late = msAfterEdate(p);
+      return '<span class="cursor-pointer underline decoration-dotted hover:text-rose-300" onclick="openDetail('+p.id+')" title="'+esc(late.map(function(m){ return (m.name||'階段')+' '+m.date; }).join('、'))+'　＞　迄 '+esc(p.edate)+'">'+esc(p.name)+'</span>';
+    }).join('、')+'</div>';
   }
   // 缺工時警示：有截止日卻沒估工時的任務。
   // 能用歷史中位數暫估的已排入日曆（虛線標示）；無法暫估的才會從排程消失，最危險。

@@ -545,3 +545,6 @@ html[data-editorial-theme] body:has(#v-proj:not(.hidden)) #v-proj #proj-filter-b
  html[data-editorial-theme] body:has(#v-proj:not(.hidden)) #v-proj #proj-filter-bar select.inp:is(:hover,:focus){border-color:var(--ed-rule);color:var(--ed-text)}
 }
 @media(prefers-reduced-motion:reduce){#v-proj #proj-filter-bar #pf-q{transition:none}}
+
+/* 階段日期晚於合約截止日（迄）：詳情面板的日期欄標紅，三主題共用語意色 */
+body:has(:is(#v-proj,.editorial-page):not(.hidden)) #detail-panel .detail-ms-row input[type="date"].ms-after-edate{color:var(--ui-bad)}
