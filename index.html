@@ -73,6 +73,11 @@ tbody tr:hover td{background:var(--paint-19-31-46-1000-fill);}
 .drag-row{cursor:grab;}
 .drag-row:active{cursor:grabbing;}
 .drag-over{border-top:2px solid var(--paint-59-130-246-1000-line);background:var(--paint-30-41-59-1000-fill);}
+/* 主任務頁跨區拖曳：空的或收合的分區在拖曳期間顯示放置區塊 */
+.proj-drop-hint{display:none;border:1px dashed currentColor;border-radius:8px;padding:14px 12px;margin-bottom:8px;font-size:12px;text-align:center;opacity:.55;transition:opacity .12s,background-color .12s;}
+.proj-sec-hint .proj-drop-hint{display:block;}
+.proj-sec-empty .tbl-wrap{display:none !important;}
+.proj-sec.is-drop-target .proj-drop-hint{opacity:1;border-style:solid;border-color:var(--paint-59-130-246-1000-line);background:var(--paint-30-41-59-1000-fill);}
 
 /* 標籤與狀態卡片 */
 .badge{display:inline-flex;align-items:center;padding:2px 8px;border-radius:99px;font-size:11px;font-weight:500;white-space:nowrap;}
@@ -816,11 +821,12 @@ html[data-mod-off~="batch"] [data-mod="batch"]{display:none !important;}
     </div>
 
     <!-- 焦點區 -->
-    <div id="proj-sec-focus" class="mb-4" style="display:none">
+    <div id="proj-sec-focus" class="proj-sec mb-4" style="display:none" ondragover="handleBucketDragOver(event)" ondrop="handleBucketDrop(event,'focus')">
       <div class="flex items-center gap-2 mb-2 px-1">
         <span class="text-rose-400 text-xs font-semibold">🔥 本週焦點</span>
         <span class="text-[10px] text-slate-600" id="proj-focus-count"></span>
       </div>
+      <div class="proj-drop-hint">放到這裡，移至「本週焦點」</div>
       <div class="tbl-wrap"><div class="overflow-x-auto">
         <table class="proj-table">
           <thead>
@@ -836,18 +842,19 @@ html[data-mod-off~="batch"] [data-mod="batch"]{display:none !important;}
               <th>操作</th>
             </tr>            
           </thead>
-          <tbody id="proj-body-focus" ondragover="handleBucketDragOver(event)" ondrop="handleBucketDrop(event,'focus')"></tbody>
+          <tbody id="proj-body-focus"></tbody>
         </table>
       </div></div>
     </div>
 
     <!-- 排程區 -->
-    <div id="proj-sec-active" class="mb-4" style="display:none">
+    <div id="proj-sec-active" class="proj-sec mb-4" style="display:none" ondragover="handleBucketDragOver(event)" ondrop="handleBucketDrop(event,'active')">
       <div class="flex items-center gap-2 mb-2 px-1 cursor-pointer select-none" onclick="toggleActiveSec()">
         <span class="text-blue-400 text-xs font-semibold">排程中</span>
         <span class="text-[10px] text-slate-600" id="proj-active-count"></span>
         <span class="text-[10px] text-slate-500 ml-auto" id="proj-active-toggle">收合 ▴</span>
       </div>
+      <div class="proj-drop-hint">放到這裡，移至「排程中」</div>
       <div id="proj-active-wrap" class="tbl-wrap"><div class="overflow-x-auto">
         <table class="proj-table">
           <thead>
@@ -863,18 +870,19 @@ html[data-mod-off~="batch"] [data-mod="batch"]{display:none !important;}
               <th>操作</th>
             </tr>
           </thead>
-          <tbody id="proj-body-active" ondragover="handleBucketDragOver(event)" ondrop="handleBucketDrop(event,'active')"></tbody>
+          <tbody id="proj-body-active"></tbody>
         </table>
       </div></div>
     </div>
 
     <!-- 待命區 (預設摺疊) -->
-    <div id="proj-sec-standby" class="mb-8" style="display:none">
+    <div id="proj-sec-standby" class="proj-sec mb-8" style="display:none" ondragover="handleBucketDragOver(event)" ondrop="handleBucketDrop(event,'standby')">
       <div class="flex items-center gap-2 mb-2 px-1 cursor-pointer select-none" onclick="toggleStandby()">
         <span class="text-slate-500 text-xs font-semibold">待命 / 無期限</span>
         <span class="text-[10px] text-slate-600" id="proj-standby-count"></span>
         <span class="text-[10px] text-slate-500 ml-auto" id="proj-standby-toggle">展開 ▾</span>
       </div>
+      <div class="proj-drop-hint">放到這裡，移至「待命」</div>
       <div id="proj-standby-wrap" class="tbl-wrap opacity-75" style="display:none"><div class="overflow-x-auto">
         <table class="proj-table">
           <thead>            
@@ -890,7 +898,7 @@ html[data-mod-off~="batch"] [data-mod="batch"]{display:none !important;}
               <th>操作</th>
             </tr>
           </thead>
-          <tbody id="proj-body-standby" ondragover="handleBucketDragOver(event)" ondrop="handleBucketDrop(event,'standby')"></tbody>
+          <tbody id="proj-body-standby"></tbody>
         </table>
       </div></div>
     </div>
@@ -3826,13 +3834,38 @@ function stopTimer(id, endTs, note){
 setInterval(function(){if(Object.keys(activeTimers).length>0&&!document.getElementById('v-proj').classList.contains('hidden'))rProj();},60000);
 
 var draggedBucket=null;
-function handleDragStart(e, id, bucketKey) { draggedId = id; draggedBucket = bucketKey||null; e.dataTransfer.effectAllowed = 'move'; }
+function handleDragStart(e, id, bucketKey) { draggedId = id; draggedBucket = bucketKey||null; e.dataTransfer.effectAllowed = 'move'; if(draggedBucket) setTimeout(beginProjDrag, 0); }
+// 拖曳期間：空的分區暫時顯示、收合或空的分區顯示「放到這裡」區塊，整個分區（含標題列）都能放
+// 延後一拍再改版面，避免拖曳開始時 DOM 變動讓瀏覽器取消拖曳
+function beginProjDrag(){
+  if(!draggedId) return;
+  ['focus','active','standby'].forEach(function(k){
+    var sec=document.getElementById('proj-sec-'+k), body=document.getElementById('proj-body-'+k);
+    var wrap=document.getElementById('proj-'+k+'-wrap');
+    if(!sec || k===draggedBucket) return;
+    var empty=!body || !body.children.length;
+    var collapsed=!!(wrap && wrap.style.display==='none');
+    if(empty) sec.style.display='block';
+    sec.classList.toggle('proj-sec-hint', empty || collapsed);
+    sec.classList.toggle('proj-sec-empty', empty);
+  });
+}
+function endProjDrag(){
+  document.querySelectorAll('.proj-sec').forEach(function(sec){
+    sec.classList.remove('proj-sec-hint','proj-sec-empty','is-drop-target');
+    var body=sec.querySelector('tbody');
+    if(body && !body.children.length) sec.style.display='none';
+  });
+  document.querySelectorAll('tr.drag-over').forEach(function(tr){ tr.classList.remove('drag-over'); });
+}
+document.addEventListener('dragend', function(){ if(draggedId || document.querySelector('.proj-sec-hint')){ draggedId=null; draggedBucket=null; endProjDrag(); } });
 function handleDragOver(e) { e.preventDefault(); e.dataTransfer.dropEffect = 'move'; var tr = e.target.closest('tr'); if(tr) tr.classList.add('drag-over'); }
 function handleDragLeave(e) { var tr = e.target.closest('tr'); if(tr) tr.classList.remove('drag-over'); }
 function handleDrop(e, targetId, targetBucket) {
   e.preventDefault();
   e.stopPropagation();
   var tr = e.target.closest('tr'); if(tr) tr.classList.remove('drag-over');
+  endProjDrag();
   if (!draggedId || draggedId === targetId) { draggedId=null; draggedBucket=null; return; }
   // 已完成列表不參與（bucket 為空字串）：禁止拖入/拖出，避免 PJ 順序被搞亂
   if(!draggedBucket || !targetBucket){
@@ -3891,9 +3924,18 @@ function clearBucketOverride(id){
   showToast('已恢復自動分類', 'green');
 }
 // 拖到分區空白處（含空分區）：改分類至該區，並移到 PJ 末端附近（不卡在某列）
-function handleBucketDragOver(e){ e.preventDefault(); e.dataTransfer.dropEffect='move'; }
+function handleBucketDragOver(e){
+  if(!draggedId) return;   // 不是任務列的拖曳（例如拖檔案）不接
+  e.preventDefault(); e.dataTransfer.dropEffect='move';
+  var sec=e.currentTarget;
+  if(sec && !sec.classList.contains('is-drop-target')){
+    document.querySelectorAll('.proj-sec.is-drop-target').forEach(function(x){ x.classList.remove('is-drop-target'); });
+    sec.classList.add('is-drop-target');
+  }
+}
 function handleBucketDrop(e, targetBucket){
   e.preventDefault();
+  endProjDrag();
   if(!draggedId || !draggedBucket || !targetBucket){ draggedId=null; draggedBucket=null; return; }
   if(draggedBucket===targetBucket){ draggedId=null; draggedBucket=null; return; } // 同區空白處放手 → 不動作
   var dragged = PJ.find(x=>x.id===draggedId);
@@ -4179,6 +4221,7 @@ function updateProjField(id, field, value) {
   saveLocal(); 
   rProj(); 
   if(!document.getElementById('v-tag').classList.contains('hidden')) rTagStats();
+  if(field === 'gid' && !document.getElementById('v-grp').classList.contains('hidden')) rGrp();   // 從群組頁開詳情換組時，卡片即時移到新群組
   // 觸發延遲同步
   save(); 
   if(wtRedraw && CUR_DETAIL === id && document.getElementById('detail-panel').classList.contains('open')){
@@ -6062,6 +6105,10 @@ function openDetail(id){
 
       <div class="detail-attributes bg-slate-800/20 border border-slate-700/50 rounded-lg p-3.5 mb-6">
         <div class="grid grid-cols-[60px_1fr] gap-y-2.5 text-xs items-center px-1">
+          <div class="text-slate-500" data-mod="grp">專案群組</div>
+          <div class="-ml-1.5" data-mod="grp">
+            <select class="bg-transparent outline-none hover:bg-slate-800/60 border border-transparent hover:border-slate-700 rounded px-1.5 py-0.5 cursor-pointer transition-colors text-slate-300 w-auto max-w-full" aria-label="專案群組" onchange="updateProjField(${id}, 'gid', this.value)">${'<option value="" class="bg-slate-900 text-slate-200">無群組</option>' + GRPS.filter(g=>g.st!=='done'||String(p.gid)===String(g.id)).map(g => `<option value="${esc(String(g.id))}" class="bg-slate-900 text-slate-200" ${String(p.gid)===String(g.id)?'selected':''}>${esc(g.name)}${g.st==='done'?'（已完成）':''}</option>`).join('')}</select>
+          </div>
           <div class="text-slate-500">起訖日期</div>
           <div class="flex items-center gap-1.5 text-slate-400 -ml-1.5">
             <input type="date" class="bg-transparent outline-none hover:bg-slate-800/60 border border-transparent hover:border-slate-700 rounded px-1.5 py-0.5 cursor-pointer w-[110px] transition-colors" value="${p.sdate||''}" onchange="updateProjField(${id}, 'sdate', this.value)">
@@ -7284,6 +7331,7 @@ function renderRows(list, isDone, scores, bucketKey, currentTopId) {
       bodyEl.innerHTML=renderRows(bucket, false, scores, sec.key, currentTopId);
     } else {
       secEl.style.display='none';
+      cntEl.textContent='(0) '+sec.hint;   // 拖曳時空分區會暫時顯示，數字不能留舊的
       bodyEl.innerHTML='';
     }
   });
