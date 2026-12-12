@@ -6880,7 +6880,8 @@ function valueBreakdown(vr){
 }
 function setProjectStatus(p, status){
   if(p.st!==status){
-    if(status==='done'&&!p.hasCompleted&&(!p.completedAt||p.completedAt>toLocalDate())) p.completedAt=toLocalDate();
+    // 結案日＝最後一次標記完成的日期（重新開啟後再完成會更新）；第一次交件日可由 statusHistory 查到
+    if(status==='done') p.completedAt=toLocalDate();
     if(p.st==='done'||status==='done') p.hasCompleted=true;
     (p.statusHistory||(p.statusHistory=[])).push({from:p.st,to:status,date:toLocalDate()});
     p.st=status;
