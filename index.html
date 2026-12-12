@@ -4157,6 +4157,9 @@ function updateProjField(id, field, value) {
     if(_dw && CUR_DETAIL===id){ _dw.classList.toggle('hidden', p.st!=='done'); var _di=_dw.querySelector('input'); if(_di) _di.value=p.completedAt||''; }
   } else if (field === 'nonBillable') {
     p[field] = value;
+  } else if (field === 'estExclude') {
+    if (value) p.estExclude = true; else delete p.estExclude;   // 不計入估時統計
+    wtRedraw = true;
   } else if (field === 'type') {
     wtRedraw = !!p.wtype || catWtypes(catById(p.type)).length > 0 || catWtypes(catById(value)).length > 0;
     if (p.type !== value) delete p.wtype;   // 換業務類型時工種清空
@@ -4184,6 +4187,7 @@ function updateProjField(id, field, value) {
     openDetail(id);   // 重繪工種選單與「套用模板」按鈕
     if(field === 'wtype') warnMsAfterEdate(p);
   }
+  if(field === 'estExclude' && !document.getElementById('v-dash').classList.contains('hidden')) renderEstAcc();
   if(field === 'edate'){
     // 詳情面板開著且有階段：重繪以更新「晚於迄」的紅字標示
     if(CUR_DETAIL === id && (p.milestones||[]).length && document.getElementById('detail-panel').classList.contains('open')) openDetail(id);
@@ -6106,6 +6110,11 @@ function openDetail(id){
             }
             return '<div class="text-slate-500">計畫時薪</div><div class="text-xs -ml-1.5" title="合約總額 ÷ 預估工時，換算 TWD。這是報價當下就決定的效率，與實際投入無關。">'+body+'</div>';
           })()}
+
+          <div class="text-slate-500">估時統計</div>
+          <div class="-ml-1.5 flex items-center gap-1">
+            <label class="detail-est-exclude inline-flex items-center gap-1.5 px-1.5 py-0.5 cursor-pointer select-none ${p.estExclude?'text-amber-400':'text-slate-400'}"><input type="checkbox" class="accent-slate-500 w-3.5 h-3.5 cursor-pointer" ${p.estExclude?'checked':''} onchange="updateProjField(${id}, 'estExclude', this.checked)">不計入</label>${infoTip('勾選後，這張卡不計入估時準確度、AI 估時模板、排程的歷史暫估與「設為模板預設」（例如練習作、特殊案件）。工時與金額照常計算。')}
+          </div>
 
           <div class="text-slate-500">標籤設定</div>
           <div class="-ml-1.5">
@@ -8518,16 +8527,17 @@ function showEstAccSrc(idx){
   var s = _estAccSrc[idx]; if(!s) return;
   var total = s.items.reduce(function(a, it){ return a + it.v; }, 0);
   var rows = s.items.slice().sort(function(a, b){ return b.v - a.v; }).map(function(it){
-    return '<div class="flex items-center justify-between gap-3 py-1.5 border-b border-slate-800/60">'
+    var ex = !!(pBy(it.pid)||{}).estExclude;
+    return '<div class="est-src-row flex items-center justify-between gap-3 py-1.5 border-b border-slate-800/60'+(ex ? ' opacity-50' : '')+'">'
       + '<button type="button" class="text-left text-sm text-slate-300 hover:text-blue-300 underline decoration-dotted decoration-slate-600 underline-offset-2 truncate" onclick="closeModal();openDetail(' + it.pid + ')" title="開啟卡片詳情">' + esc(it.name) + '</button>'
-      + '<span class="font-mono text-xs text-blue-300 flex-shrink-0">' + formatHrs(it.v)
+      + '<span class="flex items-center gap-2 flex-shrink-0"><span class="font-mono text-xs text-blue-300">' + formatHrs(it.v)
       + (it.note ? ' <span class="text-slate-600 font-sans">' + esc(it.note) + '</span>' : '')
-      + '</span></div>';
+      + '</span><button type="button" class="est-ex-btn text-[10px] text-slate-500 hover:text-sky-300 underline decoration-dotted" aria-pressed="'+(ex?'true':'false')+'" title="排除後不計入估時統計、AI 估時模板與排程暫估；也可在任務詳情勾選" onclick="toggleEstExclude(' + it.pid + ', this)">' + (ex ? '恢復' : '排除') + '</button></span></div>';
   }).join('');
   var html = '<div class="flex flex-col text-left">'
     + '<div class="text-[10px] text-slate-500 mb-2">共 ' + s.items.length + ' 筆 · 合計 ' + formatHrs(total) + ' · 平均 ' + formatHrs(total / s.items.length) + '</div>'
     + rows
-    + '<div class="text-[10px] text-slate-600 mt-2">點卡片名可開啟詳情面板</div>'
+    + '<div class="text-[10px] text-slate-600 mt-2">點卡片名可開啟詳情面板；「排除」讓這張卡不計入估時統計（例如練習作），關閉視窗後數字會更新</div>'
     + '</div>';
   openModal(s.label, html, null, '關閉', true);
 }
@@ -8608,15 +8618,455 @@ function estPhaseAgg(projs){
   return {byPhase:byPhase, miscKey:miscKey, anyPhaseData:anyPhaseData};
 }
 
+/* ===== 估時面板：工種（第 5 步）=====
+   估時的單位是「業務類型 × 工種」，不跨業務類型合併。沒有任何工種時，面板維持原本的「依案型」版面。
+   ・手動排除：PJ[i].estExclude = true → 不計入估時統計、AI 估時模板、排程暫估、歷史階段比例與「設為模板預設」。
+   ・工種統計不計入：外包／轉包、計時制、常態任務。
+   ・篩選與展開狀態只存在記憶體（_estFilt、_estOpen），不新增設定鍵。 */
+var EST_WT_MIN_N = 3;
+var _estFilt = {type:'', wtype:''};   // wtype '_none' = 未指定工種
+var _estOpen = {};
+var EST_PH_COLORS = ['blue','teal','amber','purple','rose','green','pink'];
+function estIncluded(p){ return !!p && !p.estExclude; }
+function estWtEligible(p){ return estIncluded(p) && p.execMode !== 'outsource' && p.execMode !== 'resell' && p.bill !== 'hourly' && !isRecurring(p); }
+function anyWtypes(){ return CATS.some(function(c){ return catWtypes(c).length > 0; }); }
+function estWtKey(p){ var wt = projWtype(p); return (p.type || '_none') + '|' + (wt ? wt.id : '_none'); }
+// 一組任務的總工時統計：樣本＝已結案且有實際工時的任務
+function estGroupStat(projs){
+  var g = {estArr:[], actArr:[], estSrc:[], actSrc:[], pairs:[]};
+  (projs||[]).forEach(function(p){
+    if(p.st !== 'done') return;
+    var e = +p.estHrs||0, a = +p.hrs||0;
+    if(e > 0){ g.estArr.push(e); g.estSrc.push({pid:p.id, name:p.name, v:e}); }
+    if(a > 0){ g.actArr.push(a); g.actSrc.push({pid:p.id, name:p.name, v:a}); }
+    g.pairs.push({e:e, a:a});
+  });
+  g.n = g.actArr.length;
+  g.dev = estDevMedian(g.pairs);
+  return g;
+}
+// 依「業務類型 × 工種」分組（只取工種統計的合格任務）；每個已定義的工種都有一列（樣本 0 也列出）
+function estWtGroups(){
+  var groups = {}, order = [], byType = {};
+  function ensure(type, wt){
+    var k = type + '|' + (wt ? wt.id : '_none');
+    if(!groups[k]){ groups[k] = {key:k, type:type, wt:wt, projs:[]}; order.push(k); }
+    return groups[k];
+  }
+  CATS.forEach(function(c){ catWtypes(c).forEach(function(w){ ensure(c.id, w); }); });
+  PJ.filter(estWtEligible).forEach(function(p){
+    var t = p.type || '_none';
+    ensure(t, projWtype(p)).projs.push(p);
+    (byType[t] = byType[t] || []).push(p);
+  });
+  var catIdx = function(t){ var i = CATS.findIndex(function(c){ return c.id === t; }); return i < 0 ? 999 : i; };
+  var wtIdx = function(G){ return G.wt ? catWtypes(catById(G.type)).indexOf(G.wt) : 999; };
+  order.sort(function(a, b){ var A = groups[a], B = groups[b]; return (catIdx(A.type) - catIdx(B.type)) || (wtIdx(A) - wtIdx(B)); });
+  return {groups:groups, order:order, byType:byType};
+}
+function _quantile(arr, q){
+  var a = arr.slice().sort(function(x, y){ return x-y; }); if(!a.length) return 0;
+  var pos = (a.length-1)*q, lo = Math.floor(pos), hi = Math.ceil(pos);
+  return a[lo] + (a[hi]-a[lo])*(pos-lo);
+}
+// 「通常 X～Y」：4 件以上取四分位距，否則取最小～最大
+function estRangeLo(arr){ return arr.length >= 4 ? _quantile(arr, .25) : Math.min.apply(null, arr); }
+function estRangeHi(arr){ return arr.length >= 4 ? _quantile(arr, .75) : Math.max.apply(null, arr); }
+function estRangeTxt(arr){
+  var lo = estRangeLo(arr), hi = estRangeHi(arr);
+  return Math.abs(hi-lo) < 0.05 ? formatHrs(lo) : formatHrs(lo) + '～' + formatHrs(hi);
+}
+function _h1(v){ return (Math.round(v*10)/10) + 'h'; }
+function estPhaseKeysOrdered(keys, miscKey){
+  var list = getPhaseList().map(normPhase);
+  function ix(k){ if(k === miscKey) return 1000; var i = list.indexOf(k); return i < 0 ? 999 : i; }
+  return keys.slice().sort(function(a, b){ return ix(a) - ix(b); });
+}
+function estCanonName(nk){ var l = getPhaseList(); for(var i = 0; i < l.length; i++){ if(normPhase(l[i]) === nk) return l[i]; } return nk; }
+// 階段比例：各階段實際工時合計的佔比
+function estPhaseShares(agg, hideP){
+  var keys = estPhaseKeysOrdered(Object.keys(agg.byPhase).filter(function(k){ return agg.byPhase[k].actArr.length && (hideP||[]).indexOf(k) < 0; }), agg.miscKey);
+  var tot = 0, rows = keys.map(function(k){ var s = agg.byPhase[k].actArr.reduce(function(a, v){ return a+v; }, 0); tot += s; return {k:k, label:agg.byPhase[k].label, s:s}; });
+  var ci = 0;
+  rows.forEach(function(r){ r.pct = tot > 0 ? r.s/tot*100 : 0; r.color = r.k === agg.miscKey ? BC.gray.text : BC[EST_PH_COLORS[ci++ % EST_PH_COLORS.length]].text; });
+  return rows.filter(function(r){ return r.s > 0; });
+}
+function estShareBarHtml(rows){
+  if(!rows.length) return '<div class="text-[10px] text-slate-600">尚無標了階段的工時</div>';
+  return '<div class="est-share-bar flex h-2 rounded-full overflow-hidden bg-slate-800" role="img" aria-label="'+esc('階段比例：'+rows.map(function(r){ return r.label+' '+Math.round(r.pct)+'%'; }).join('、'))+'">'
+    + rows.map(function(r){ return '<span style="width:'+r.pct.toFixed(2)+'%;background:'+r.color+'"></span>'; }).join('') + '</div>'
+    + '<div class="flex flex-wrap gap-x-3 gap-y-0.5 mt-1 text-[10px] text-slate-500">' + rows.map(function(r){
+        return '<span class="inline-flex items-center gap-1"><span class="inline-block w-2 h-2 rounded-sm" style="background:'+r.color+'"></span>'+esc(r.label)+' '+Math.round(r.pct)+'%</span>';
+      }).join('') + '</div>';
+}
+function _devSpan(dv){
+  if(!dv) return '<span class="text-slate-600">—</span>';
+  var r = dv.r, cls = r > 1.05 ? 'text-red-400' : (r < 0.95 ? 'text-blue-400' : 'text-emerald-400');
+  return '<span class="font-mono '+cls+'">'+(r >= 1 ? '+' : '')+Math.round((r-1)*100)+'%</span>';
+}
+// div 版的可點數字格（同 _srcCell，可用鍵盤開啟）；cap＝窄版時數字上方的小標
+function _srcBox(arr, srcList, label, cap){
+  var inner = _statCell(arr);
+  var capHtml = cap ? '<span class="sm:hidden block text-[9px] text-slate-600 font-sans">'+cap+'</span>' : '';
+  if(!srcList || !srcList.length) return '<div class="font-mono text-xs">'+capHtml+inner+'</div>';
+  var idx = _estAccSrc.push({label:label, items:srcList}) - 1;
+  return '<div class="est-src font-mono text-xs cursor-pointer rounded hover:bg-slate-800/40 transition-colors" role="button" tabindex="0" title="點擊查看這個數字由哪些卡片組成" onclick="showEstAccSrc('+idx+')" onkeydown="if(event.key===\'Enter\'||event.key===\' \'){event.preventDefault();showEstAccSrc('+idx+')}">'+capHtml+inner+'</div>';
+}
+function _jsq(s){ return esc(String(s)).replace(/'/g, "\\'"); }
+function setEstFilt(type, wtype){ _estFilt = {type:type||'', wtype:(type && wtype) || ''}; renderEstAcc(); }
+function toggleEstWt(key){ _estOpen[key] = !_estOpen[key]; renderEstAcc(); }
+function _filtBtn(label, on, onclick){
+  return '<button type="button" class="est-filt text-[11px] px-2.5 py-1 rounded border transition-colors '+(on ? 'bg-slate-700 text-slate-100 border-slate-600' : 'text-slate-400 border-slate-700 hover:text-slate-200')+'" aria-pressed="'+(on?'true':'false')+'" onclick="'+onclick+'">'+esc(label)+'</button>';
+}
+function _estTypeName(t){ return t === '_none' ? '未分類' : catBy(t).name; }
+
+function renderEstAccWt(){
+  var W = estWtGroups(), G = W.groups;
+  var hideTypes = getHiddenTypes(), hideP = getHiddenPhases();
+  // 真的工種一律列出；「未指定工種」只在有任務時列出
+  var allK = W.order.filter(function(k){ return G[k].wt || G[k].projs.length; });
+  var vis = allK.filter(function(k){ return hideTypes.indexOf(G[k].type) < 0; });
+  var hiddenTypeCount = allK.map(function(k){ return G[k].type; }).filter(function(t, i, a){ return a.indexOf(t) === i && hideTypes.indexOf(t) >= 0; }).length;
+  if(_estFilt.type && !vis.some(function(k){ return G[k].type === _estFilt.type; })) _estFilt = {type:'', wtype:''};
+  if(_estFilt.wtype && !G[_estFilt.type + '|' + _estFilt.wtype]) _estFilt.wtype = '';
+  var typesShown = vis.map(function(k){ return G[k].type; }).filter(function(t, i, a){ return a.indexOf(t) === i; });
+  var rowsK = vis.filter(function(k){ var g = G[k]; return (!_estFilt.type || g.type === _estFilt.type) && (!_estFilt.wtype || k === _estFilt.type + '|' + _estFilt.wtype); });
+  var typeStatOf = function(t){ return estGroupStat(W.byType[t] || []); };
+  var html = '';
+
+  // ---- 篩選：業務類型 → 工種（選了類型才出現；一排按鈕，窄版自動換行）----
+  html += '<div class="est-filters flex flex-col gap-1.5 mb-3">'
+    + '<div class="flex flex-wrap gap-1.5" role="group" aria-label="業務類型篩選">' + _filtBtn('全部', !_estFilt.type, "setEstFilt('','')")
+    + typesShown.map(function(t){ return _filtBtn(_estTypeName(t), _estFilt.type === t, "setEstFilt('"+_jsq(t)+"','')"); }).join('') + '</div>';
+  if(_estFilt.type){
+    var wks = vis.filter(function(k){ return G[k].type === _estFilt.type; });
+    if(wks.length > 1) html += '<div class="flex flex-wrap gap-1.5" role="group" aria-label="工種篩選">' + _filtBtn('全部工種', !_estFilt.wtype, "setEstFilt('"+_jsq(_estFilt.type)+"','')")
+      + wks.map(function(k){ var w = G[k].wt, wid = w ? w.id : '_none'; return _filtBtn(w ? w.name : '未指定工種', _estFilt.wtype === wid, "setEstFilt('"+_jsq(_estFilt.type)+"','"+_jsq(wid)+"')"); }).join('') + '</div>';
+  }
+  html += '</div>';
+
+  // ---- ① 總覽：偏差中位數、建議係數、樣本數 ----
+  var selProjs = []; rowsK.forEach(function(k){ selProjs = selProjs.concat(G[k].projs); });
+  var S = estGroupStat(selProjs);
+  var single = rowsK.length === 1 ? G[rowsK[0]] : null;
+  var ovDev = S.dev, ovNote = '';
+  if(single && S.n < EST_WT_MIN_N){
+    ovDev = typeStatOf(single.type).dev;
+    ovNote = '樣本不足，暫用「'+esc(_estTypeName(single.type))+'」整體的係數';
+  }
+  var coef = ovDev ? (Math.ceil(ovDev.r*20)/20).toFixed(2) : '';
+  var advice;
+  if(!S.n && !ovDev) advice = '這個範圍還沒有已結案、有實際工時的任務';
+  else if(!ovDev) advice = '已結案任務沒有可對照的預估，暫時無法計算偏差';
+  else if(ovDev.r > 1.05) advice = '報價與排程時，建議將直覺估時 × <span class="font-mono text-amber-300">'+coef+'</span> 作為保守值';
+  else if(ovDev.r < 0.95) advice = '你實際比預估快，估時可放心沿用，甚至有議價空間';
+  else advice = '估時與實際高度吻合，維持現在的估法';
+  var box = function(lab, val){ return '<div class="bg-slate-950/50 border border-slate-800 rounded-lg px-3 py-2 min-w-0"><div class="text-[10px] text-slate-500">'+lab+'</div><div class="text-sm mt-0.5">'+val+'</div></div>'; };
+  html += '<div class="est-overview grid grid-cols-3 gap-2 mb-2">'
+    + box('偏差中位數', _devSpan(ovDev))
+    + box('建議係數', ovDev ? '<span class="font-mono text-slate-200">×'+coef+'</span>' : '<span class="text-slate-600">—</span>')
+    + box('樣本', '<span class="font-mono text-slate-200">'+S.n+' 件</span>')
+    + '</div>'
+    + '<div class="text-[11px] text-slate-400 px-1 mb-4">💡 '+advice+(ovNote ? '<span class="text-slate-500">（'+ovNote+'）</span>' : '')+'</div>';
+
+  // ---- ② 工種列表 ----
+  html += '<div class="flex items-center justify-between gap-2 mb-2 px-1"><span class="text-[10px] font-semibold text-slate-500 uppercase tracking-wider flex items-center">依業務類型 × 工種'+infoTip('估時的單位是「業務類型 × 工種」，不跨業務類型合併。粗體為平均，次行為中位數與範圍（×N 為案件數），點數字可查看組成並排除個別任務。偏差＝每案「實際÷預估」的中位數。少於 '+EST_WT_MIN_N+' 件已結案時標示樣本不足，改用業務類型整體的係數。外包／轉包、計時制、常態任務與手動排除的任務不計入。點列名可展開各階段預估與實際。')+'</span>'
+    + (hiddenTypeCount ? '<button type="button" class="text-[10px] text-slate-500 hover:text-slate-300 underline decoration-dotted normal-case" onclick="showAllTypes()">顯示已隱藏的 '+hiddenTypeCount+' 個業務類型</button>' : '') + '</div>';
+  html += '<div class="est-wt-list border-t border-slate-800/60 mb-4">'
+    + '<div class="est-wt-head hidden sm:grid grid-cols-[minmax(0,1.6fr)_1fr_1fr_4.5rem] gap-x-3 px-1 py-1.5 text-[10px] text-slate-500 border-b border-slate-800/60"><span>業務類型 › 工種</span><span>預估</span><span>實際</span><span>偏差</span></div>'
+    + (rowsK.length ? rowsK.map(function(k){ return estWtRowHtml(G[k], typeStatOf(G[k].type), hideP); }).join('') : '<div class="text-[11px] text-slate-600 px-1 py-2">沒有可顯示的工種</div>')
+    + '</div>';
+
+  // ---- ③ 同名工種比較（有同名時才出現）----
+  html += estSameNameHtml(W, vis, hideP);
+
+  // ---- 各階段估時回測（目前篩選範圍；沿用原表格與隱藏設定）----
+  var scope = single ? _estTypeName(single.type)+' › '+(single.wt ? single.wt.name : '未指定工種') : (_estFilt.type ? _estTypeName(_estFilt.type) : '');
+  html += estPhaseTableHtml(estPhaseAgg(selProjs), scope);
+
+  // ---- ④ 進行中任務的工時消耗＋同工種基準 ----
+  var actives = PJ.filter(function(p){
+    if(!(p.st === 'active' && (+p.estHrs||0) > 0 && (p.hrs||0) > 0)) return false;
+    if(_estFilt.type && (p.type || '_none') !== _estFilt.type) return false;
+    if(_estFilt.wtype && estWtKey(p) !== _estFilt.type + '|' + _estFilt.wtype) return false;
+    return true;
+  });
+  html += estActiveHtml(actives, W);
+  html += estExcludedNoteHtml();
+  return html;
+}
+function estWtRowHtml(G, TS, hideP){
+  var S = estGroupStat(G.projs);
+  var tN = _estTypeName(G.type), wN = G.wt ? G.wt.name : '未指定工種';
+  var label = tN + ' › ' + wN, enough = S.n >= EST_WT_MIN_N, open = enough && !!_estOpen[G.key];
+  var hideBtn = '<button type="button" class="text-slate-700 hover:text-red-400 text-[10px] ml-1 align-middle" title="隱藏「'+esc(tN)+'」整個業務類型" aria-label="隱藏業務類型 '+esc(tN)+'" onclick="toggleHideType(\''+_jsq(G.type)+'\')">✕</button>';
+  var nm = '<span class="text-slate-500">'+esc(tN)+' ›</span> '+esc(wN);
+  var nameHtml = enough
+    ? '<button type="button" class="est-wt-toggle text-left text-slate-300 hover:text-sky-300" aria-expanded="'+(open?'true':'false')+'" onclick="toggleEstWt(\''+_jsq(G.key)+'\')"><span class="inline-block w-3 text-slate-500" aria-hidden="true">'+(open?'▾':'▸')+'</span>'+nm+'</button>'
+    : '<span class="text-slate-400"><span class="inline-block w-3"></span>'+nm+'</span>';
+  var body;
+  if(enough){
+    body = _srcBox(S.estArr, S.estSrc, label+'｜預估工時來源', '預估') + _srcBox(S.actArr, S.actSrc, label+'｜實際工時來源', '實際')
+      + '<div class="text-xs"><span class="sm:hidden block text-[9px] text-slate-600">偏差</span>'+_devSpan(S.dev)+'</div>';
+  } else {
+    body = '<div class="col-span-3 text-[11px] text-slate-500 leading-relaxed"><span class="badge bg-slate-800 border border-slate-700 text-slate-400 mr-1">樣本不足</span>'
+      + (G.wt ? '這個工種' : '這個組合')+'還需要 '+(EST_WT_MIN_N - S.n)+' 件已完成的案子，才會顯示統計'
+      + (TS.dev ? '<span class="text-slate-600">　暫用「'+esc(tN)+'」整體係數 '+_devSpan(TS.dev)+'（'+TS.dev.n+' 件）</span>' : '')
+      + (S.n ? ' <span class="text-slate-600">（已有 '+S.n+' 件）</span>' : '') + '</div>';
+  }
+  var html = '<div class="est-wt-row border-b border-slate-800/60 px-1 py-2">'
+    + '<div class="grid grid-cols-3 sm:grid-cols-[minmax(0,1.6fr)_1fr_1fr_4.5rem] gap-x-3 gap-y-1 items-start">'
+    + '<div class="col-span-3 sm:col-span-1 text-sm min-w-0">'+nameHtml+hideBtn+'</div>' + body + '</div>';
+  if(open) html += estWtDetailHtml(G, hideP);
+  return html + '</div>';
+}
+function estWtDetailHtml(G, hideP){
+  var agg = estPhaseAgg(G.projs);
+  var label = _estTypeName(G.type) + ' › ' + (G.wt ? G.wt.name : '未指定工種');
+  var keys = estPhaseKeysOrdered(Object.keys(agg.byPhase).filter(function(k){ var b = agg.byPhase[k]; return (b.estArr.length || b.actArr.length) && hideP.indexOf(k) < 0; }), agg.miscKey);
+  var rows = keys.map(function(k){
+    var b = agg.byPhase[k];
+    return '<tr><td class="text-slate-300 whitespace-nowrap">◇ '+esc(b.label)+'</td>'
+      + _srcCell(b.estArr, b.estSrc, label+' ◇ '+b.label+'｜階段預估來源')
+      + _srcCell(b.actArr, b.actSrc, label+' ◇ '+b.label+'｜階段實際工時來源')
+      + '<td class="text-xs">'+(k === agg.miscKey ? '<span class="text-slate-600">—</span>' : _devSpan(estDevMedian(b.pairs)))+'</td></tr>';
+  }).join('');
+  var html = '<div class="est-wt-detail mt-2 ml-1 sm:ml-3 pl-3 border-l border-slate-800">'
+    + '<div class="text-[10px] font-semibold text-slate-500 mb-1">各階段預估與實際</div>'
+    + (rows ? '<div class="tbl-wrap mb-3"><table><thead><tr><th>階段</th><th>預估</th><th>實際</th><th>偏差</th></tr></thead><tbody>'+rows+'</tbody></table></div>' : '<div class="text-[11px] text-slate-600 mb-3">這些任務的工時還沒有標階段</div>')
+    + '<div class="text-[10px] font-semibold text-slate-500 mb-1">階段比例（實際工時）</div>' + estShareBarHtml(estPhaseShares(agg, hideP));
+  if(G.wt) html += '<div class="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1"><button type="button" class="btn btn-sm bg-slate-800 border-slate-700 text-sky-300 hover:bg-slate-700" onclick="estSetWtypeTpl(\''+_jsq(G.type)+'\',\''+_jsq(G.wt.id)+'\')">設為模板預設</button><span class="text-[10px] text-slate-600">把各階段實際工時的中位數寫回「'+esc(G.wt.name)+'」模板，寫入前會先確認</span></div>';
+  return html + '</div>';
+}
+// ③ 同名工種比較：同一個工種名稱出現在兩個以上的業務類型、而且都有樣本時才出現
+function estSameNameHtml(W, vis, hideP){
+  var byName = {};
+  vis.forEach(function(k){ var g = W.groups[k]; if(!g.wt) return; var n = normPhase(g.wt.name); (byName[n] = byName[n] || []).push(g); });
+  var sel = _estFilt.type ? _estFilt.type + '|' + (_estFilt.wtype || '') : '';
+  var blocks = Object.keys(byName).map(function(n){
+    var gs = byName[n].filter(function(g){ return estGroupStat(g.projs).n > 0; });
+    if(gs.length < 2) return null;
+    if(_estFilt.type && !gs.some(function(g){ return g.type === _estFilt.type && (!_estFilt.wtype || g.key === sel); })) return null;
+    return gs;
+  }).filter(Boolean);
+  if(!blocks.length) return '';
+  return '<div class="flex items-center mb-2 px-1"><span class="text-[10px] font-semibold text-slate-500 uppercase tracking-wider flex items-center">同名工種比較'+infoTip('同一個工種名稱在不同業務類型的工時與階段比例。只用來比較時間分配，不用來估時：估時不跨業務類型合併。')+'</span></div>'
+    + blocks.map(function(gs){
+      return '<div class="est-same bg-slate-950/40 border border-slate-800 rounded-lg px-3 py-2 mb-2"><div class="text-xs text-slate-300 font-semibold mb-1">'+esc(gs[0].wt.name)+'</div>'
+        + gs.map(function(g){
+          var S = estGroupStat(g.projs);
+          return '<div class="est-same-row flex flex-col sm:flex-row sm:items-center gap-1 sm:gap-3 py-1">'
+            + '<div class="sm:w-48 flex-shrink-0 text-[11px] text-slate-400">'+esc(_estTypeName(g.type))+' <span class="font-mono text-slate-300">中位 '+formatHrs(_median(S.actArr))+'</span> <span class="text-slate-600">×'+S.n+(S.n < EST_WT_MIN_N ? ' 樣本少' : '')+'</span></div>'
+            + '<div class="flex-1 min-w-0">'+estShareBarHtml(estPhaseShares(estPhaseAgg(g.projs), hideP))+'</div></div>';
+        }).join('') + '</div>';
+    }).join('') + '<div class="mb-4"></div>';
+}
+// ④ 同工種基準：同「類型 × 工種」已結案任務的總工時與各階段實際工時（樣本不足不顯示）
+function estBaselineFor(p, W, cache){
+  if(!W || !estWtEligible(p)) return null;
+  var wt = projWtype(p); if(!wt) return null;
+  var G = W.groups[estWtKey(p)]; if(!G) return null;
+  var S = estGroupStat(G.projs); if(S.n < EST_WT_MIN_N) return null;
+  var agg = cache[G.key] || (cache[G.key] = estPhaseAgg(G.projs));
+  var used = {};
+  DLOGS.forEach(function(l){ if(l.pid === p.id && l.ms){ var k = phaseStatKey(l.ms); used[k] = (used[k]||0) + (+l.hrs||0); } });
+  var phases = [];
+  estPhaseKeysOrdered(Object.keys(used), agg.miscKey).forEach(function(k){
+    if(k === agg.miscKey || !(used[k] > 0) || estPhaseDone(p, k)) return;
+    var b = agg.byPhase[k]; if(!b || b.actArr.length < EST_WT_MIN_N) return;
+    phases.push({label:b.label, used:used[k], range:estRangeTxt(b.actArr), over:used[k] > estRangeHi(b.actArr)});
+  });
+  return {name:wt.name, med:_median(S.actArr), range:estRangeTxt(S.actArr), n:S.n, phases:phases};
+}
+function estActiveHtml(active, W){
+  if(!active.length) return '';
+  var cache = {};
+  return '<div class="text-[10px] font-semibold text-slate-500 uppercase tracking-wider mb-2 px-1">進行中任務的工時消耗</div>'
+    + active.map(function(p){
+      var pct = Math.round((p.hrs / p.estHrs) * 100);
+      var over = pct > 100;
+      var barPct = Math.min(pct, 100);
+      var bar = '<div class="h-1.5 bg-slate-800 rounded-full overflow-hidden"><div class="h-full rounded-full" style="width:' + barPct + '%;background:' + (over ? '#ef4444' : (pct > 80 ? '#f59e0b' : '#3b82f6')) + '"></div></div>';
+      var base = estBaselineFor(p, W, cache);
+      if(base){
+        var bt = base.name+' 通常 '+base.range+'（中位 '+formatHrs(base.med)+'，'+base.n+' 件）';
+        bar = '<div class="relative">' + bar + '<span class="est-base-tick absolute w-0.5 rounded-full bg-slate-300" style="top:-3px;bottom:-3px;left:calc('+Math.min(100, base.med/p.estHrs*100).toFixed(1)+'% - 1px)" title="'+esc('基準：'+bt)+'"></span></div>'
+          + '<div class="est-base text-[10px] text-slate-500 mt-1 leading-relaxed">│ 基準：'+esc(bt)
+          + base.phases.map(function(x){ return '<span class="block '+(x.over ? 'text-amber-400' : '')+'">◇ '+esc(x.label)+'已用 '+formatHrs(x.used)+'，'+esc(base.name)+' '+esc(x.label)+'通常 '+x.range+'</span>'; }).join('') + '</div>';
+      }
+      return '<div class="mb-2.5 cursor-pointer" onclick="openDetail(' + p.id + ')">'
+        + '<div class="flex items-center justify-between text-xs mb-1"><span class="text-slate-300">' + esc(p.name) + '</span>'
+        + '<span class="font-mono ' + (over ? 'text-red-400 font-semibold' : (pct > 80 ? 'text-amber-400' : 'text-slate-500')) + '">' + formatHrs(p.hrs) + ' / ' + formatHrs(p.estHrs) + '（' + pct + '%）' + (over ? ' 已超估 ⚠' : '') + '</span></div>'
+        + bar
+        + '</div>';
+    }).join('');
+}
+// 不計入的任務：手動排除（可點開恢復）；有工種時另列不計入工種統計的件數
+function estExcludedNoteHtml(){
+  var ex = PJ.filter(function(p){ return p.estExclude; }), parts = [];
+  if(ex.length){
+    var idx = _estAccSrc.push({label:'手動排除估時統計的任務', items:ex.map(function(p){ return {pid:p.id, name:p.name, v:+p.hrs||0}; })}) - 1;
+    parts.push('手動排除 <button type="button" class="underline decoration-dotted hover:text-slate-300" onclick="showEstAccSrc('+idx+')" title="查看並恢復">'+ex.length+' 件</button>');
+  }
+  if(anyWtypes()){
+    var skip = PJ.filter(function(p){ return estIncluded(p) && p.st === 'done' && !estWtEligible(p); }).length;
+    if(skip) parts.push('外包／轉包、計時制、常態任務 '+skip+' 件不計入工種統計');
+  }
+  return parts.length ? '<div class="est-excl-note text-[10px] text-slate-600 px-1 mb-3">'+parts.join('　·　')+'</div>' : '';
+}
+function toggleEstExclude(pid, btn){
+  var p = pBy(pid); if(!p) return;
+  if(p.estExclude) delete p.estExclude; else p.estExclude = true;
+  save();
+  if(btn){
+    btn.textContent = p.estExclude ? '恢復' : '排除';
+    btn.setAttribute('aria-pressed', p.estExclude ? 'true' : 'false');
+    var row = btn.closest('.est-src-row'); if(row) row.classList.toggle('opacity-50', !!p.estExclude);
+  }
+  if(!document.getElementById('v-dash').classList.contains('hidden')) renderEstAcc();
+  if(CUR_DETAIL === pid && document.getElementById('detail-panel').classList.contains('open')) openDetail(pid);
+}
+// 「設為模板預設」：把同「類型 × 工種」各階段實際工時的中位數寫回工種模板（先確認）
+function estSetWtypeTpl(typeId, wid){
+  var c = catById(typeId), w = wtypeIn(c, wid); if(!w) return;
+  var G = estWtGroups().groups[typeId + '|' + wid]; if(!G) return;
+  if(estGroupStat(G.projs).n < EST_WT_MIN_N){ showToast('樣本不足，還不能設為模板', 'amber'); return; }
+  var agg = estPhaseAgg(G.projs), med = {};
+  Object.keys(agg.byPhase).forEach(function(k){
+    if(k === agg.miscKey) return;
+    var b = agg.byPhase[k]; if(b.actArr.length >= EST_WT_MIN_N) med[k] = Math.round(_median(b.actArr)*10)/10;
+  });
+  var cur = (w.tplPhases||[]).map(function(x){ return {name:x.name, est:+x.est||0}; });
+  var next, changes = [], skipped = [], notIn = [];
+  if(cur.length){
+    var hit = {};
+    next = cur.map(function(x){
+      var k = phaseStatKey(x.name); hit[k] = 1;
+      if(med[k] == null){ skipped.push(x.name); return x; }
+      if(Math.abs(med[k] - x.est) < 0.05) return x;
+      changes.push(x.name+' '+(x.est > 0 ? _h1(x.est) : '未填')+' → '+_h1(med[k]));
+      return {name:x.name, est:med[k]};
+    });
+    Object.keys(med).forEach(function(k){ if(!hit[k]) notIn.push(estCanonName(k)+' '+_h1(med[k])); });
+  } else {
+    next = estPhaseKeysOrdered(Object.keys(med), agg.miscKey).map(function(k){ changes.push('＋ '+estCanonName(k)+' '+_h1(med[k])); return {name:estCanonName(k), est:med[k]}; });
+  }
+  if(!changes.length){ showToast('「'+w.name+'」模板已與各階段中位數一致'+(skipped.length ? '（'+skipped.join('、')+' 樣本不足）' : ''), 'amber'); return; }
+  var tot = next.reduce(function(s, x){ return s + (+x.est||0); }, 0);
+  var html = '<div class="flex flex-col gap-3 text-sm">'
+    + '<div class="text-slate-300">「'+esc(c.name)+' › '+esc(w.name)+'」模板：</div>'
+    + '<div class="bg-slate-950/50 border border-slate-800 rounded-lg px-3 py-1.5">' + changes.map(function(t){ return '<div class="text-xs py-1 border-b border-slate-800/60 last:border-0 font-mono text-sky-300">'+esc(t)+'</div>'; }).join('') + '</div>'
+    + '<div class="text-[11px] text-slate-500">寫入後模板合計 '+_h1(tot)+'。數字是同工種已完成階段的實際工時中位數（每個階段至少 '+EST_WT_MIN_N+' 件）。</div>'
+    + (skipped.length ? '<div class="text-[11px] text-slate-500">樣本不足、維持原值：'+esc(skipped.join('、'))+'</div>' : '')
+    + (notIn.length ? '<div class="text-[11px] text-slate-500">統計有、模板沒有（不會加入，可到分類管理自行新增）：'+esc(notIn.join('、'))+'</div>' : '')
+    + '<div class="text-[10px] text-slate-600">只影響之後建立或套用模板的任務，既有任務的階段與工時不會變動。</div></div>';
+  openModal('設為模板預設', html, function(){
+    w.tplPhases = next;
+    save(); rCats(); syncSel(); renderEstAcc();
+    showToast('已更新「'+w.name+'」模板');
+  }, '寫入模板');
+}
+// AI 估時模板的「依工種」段落（與分析頁同源：estWtGroups ＋ estPhaseAgg）；沒有工種時為空字串，整行自動省略
+function aixEstWtText(hideT, hideP){
+  if(!anyWtypes()) return '';
+  var W = estWtGroups();
+  var rows = W.order.filter(function(k){ var g = W.groups[k]; return hideT.indexOf(g.type) < 0 && (g.wt || g.projs.length); }).map(function(k){
+    var g = W.groups[k], S = estGroupStat(g.projs);
+    var tN = _estTypeName(g.type), wN = g.wt ? g.wt.name : '未指定工種';
+    if(S.n < EST_WT_MIN_N){
+      var TS = estGroupStat(W.byType[g.type] || []);
+      return [tN, wN, '×'+S.n, '—', '—', '樣本不足（還需 '+(EST_WT_MIN_N - S.n)+' 件'+(TS.dev ? '；類型整體 '+aixDev(TS.dev.r) : '')+'）', '—'];
+    }
+    var agg = estPhaseAgg(g.projs);
+    var ph = estPhaseKeysOrdered(Object.keys(agg.byPhase).filter(function(x){ return x !== agg.miscKey && hideP.indexOf(x) < 0 && agg.byPhase[x].actArr.length; }), agg.miscKey).map(function(x){
+      var b = agg.byPhase[x]; return b.label+' '+formatHrs(_median(b.actArr))+(b.actArr.length < EST_WT_MIN_N ? '（×'+b.actArr.length+'）' : '');
+    }).join('／');
+    return [tN, wN, '×'+S.n, S.estArr.length ? formatHrs(aixAvg(S.estArr)) : '—', formatHrs(_median(S.actArr)), S.dev ? aixDev(S.dev.r)+'（'+S.dev.n+' 件）' : '—', ph || '—'];
+  });
+  if(!rows.length) return '';
+  return '### 依業務類型 × 工種（估時單位，不跨業務類型合併）\n'
+    + '> 只取自己執行的一般任務（不含外包／轉包、計時制、常態任務與手動排除的任務）；少於 '+EST_WT_MIN_N+' 件標示樣本不足。各階段為實際工時中位數。\n\n'
+    + aixTable(['業務類型', '工種', '已結案', '預估平均', '實際中位', '偏差', '各階段實際中位'], rows);
+}
+// 各階段估時回測表（原本 renderEstAcc 內的區塊，抽出來讓工種版面共用；scopeLabel＝目前篩選範圍，空字串時與原本相同）
+function estPhaseTableHtml(_pa, scopeLabel){
+  var html = '';
+    // ---- 依階段回測（跨所有已結案任務彙整，依工時的階段標記；不要求填總預估）----
+    // 以 normPhase 為彙整鍵，避免空白/全半形/拼字差異把同一階段拆成兩列；顯示用首見原字串。
+    var byPhase = _pa.byPhase, miscKey = _pa.miscKey, anyPhaseData = _pa.anyPhaseData;
+    var hidePhases = getHiddenPhases();
+    var allPhaseKeys = Object.keys(byPhase).filter(function(k){ return byPhase[k].estArr.length || byPhase[k].actArr.length; });
+    var phaseKeys = allPhaseKeys.filter(function(k){ return hidePhases.indexOf(k) < 0; });
+    var hiddenPhaseCount = allPhaseKeys.length - phaseKeys.length;
+    if(anyPhaseData && phaseKeys.length){
+      // 哪些正規階段名屬於「疑似重複組」——只有這些單邊階段才值得警示（命名裂列）。
+      var dupNorms = {};
+      detectSimilarPhases().forEach(function(grp){ grp.norm.forEach(function(n){ dupNorms[n] = 1; }); });
+      var anyWarn = false;
+      var phaseHeadCtrl = hiddenPhaseCount > 0
+        ? '<button type="button" class="text-[10px] text-slate-500 hover:text-slate-300 underline decoration-dotted normal-case" onclick="showAllPhases()">顯示已隱藏的 '+hiddenPhaseCount+' 項</button>'
+        : '';
+      html += '<div class="flex items-center justify-between mb-2 px-1"><span class="text-[10px] font-semibold text-slate-500 uppercase tracking-wider flex items-center">各階段估時回測'+(scopeLabel ? '<span class="normal-case text-slate-600 ml-1">'+esc(scopeLabel)+'</span>' : '')+infoTip('以已完成的階段為單位、依工時的階段標記彙整：已結案任務全部計入，進行中／暫停中的任務只計入同名節點全部打勾的階段。偏差＝每案「實際÷預估」的中位數。粗體為平均，次行為中位數與範圍（×N 為案件數）；點預估／實際數字可查看組成。「尚無實際」代表還沒登工時；未標階段的工時不計入。同一案的同階段多個節點先在案內加總。只有正式階段名單內的階段各自成列，其餘折進「雜事」且不做偏差分析。')+'</span>'+phaseHeadCtrl+'</div>';
+      var pRows = phaseKeys.sort(function(a,b){
+        var as = byPhase[a].actArr.reduce(function(s,v){return s+v;},0);
+        var bs = byPhase[b].actArr.reduce(function(s,v){return s+v;},0);
+        return bs - as;
+      }).map(function(k){
+        var g = byPhase[k];
+        var estAvg = g.estArr.length ? g.estArr.reduce(function(s,v){return s+v;},0)/g.estArr.length : 0;
+        var actAvg = g.actArr.length ? g.actArr.reduce(function(s,v){return s+v;},0)/g.actArr.length : 0;
+        var hasBoth = estAvg > 0 && actAvg > 0;
+        var dv = estDevMedian(g.pairs);
+        var r = dv ? dv.r : null;
+        var devTxt, devCls;
+        if(r===null){ devTxt = hasBoth?'無同案對照':(estAvg>0?'尚無實際':'無預估'); devCls='text-slate-600'; }
+        else { devCls = r>1.05?'text-red-400':(r<0.95?'text-blue-400':'text-emerald-400'); devTxt=(r>=1?'+':'')+Math.round((r-1)*100)+'%'; }
+        var isMiscRow = (g.norm === miscKey);
+        if(isMiscRow){
+          // 雜事是異質內容的集合，做估時偏差分析沒有意義，只保留數字供概覽
+          devTxt = '—'; devCls = 'text-slate-600';
+        }
+        var warn = !isMiscRow && !hasBoth && !!dupNorms[g.norm];
+        if(warn) anyWarn = true;
+        var nameInner = warn
+          ? '<button type="button" class="text-left text-slate-300 hover:text-violet-300 underline decoration-dotted decoration-slate-600 underline-offset-2" onclick="showPhaseRefs(\'' + esc(g.norm).replace(/'/g,"\\'") + '\')" title="這個階段名疑似與另一個名稱重複，點擊查看出處">◇ ' + esc(g.label) + ' <span class="text-[9px] text-amber-500/70">⚠</span></button>'
+          : '<span class="text-slate-300">◇ ' + esc(g.label) + '</span>';
+        if(isMiscRow && (g.miscFrom||[]).length){
+          nameInner += '<div class="text-[9px] text-slate-600 mt-0.5 leading-snug" title="這些名稱不在正式階段名單內，統計時一律折進此列（原始資料未被改動）">含 ' + esc(g.miscFrom.slice(0,4).join('、')) + (g.miscFrom.length>4?(' 等 '+g.miscFrom.length+' 種'):'') + '</div>';
+        }
+        var hideBtn = ' <button type="button" class="text-slate-700 hover:text-red-400 text-[10px] ml-1 align-middle" title="隱藏此階段" onclick="toggleHidePhase(\''+esc(g.norm).replace(/'/g,"\\'")+'\')">✕</button>';
+        return '<tr><td>' + nameInner + hideBtn + '</td>'
+          + _srcCell(g.estArr, g.estSrc, '◇ ' + g.label + '｜階段預估來源')
+          + _srcCell(g.actArr, g.actSrc, '◇ ' + g.label + '｜階段實際工時來源')
+          + '<td class="font-mono text-xs ' + devCls + '">' + devTxt + '</td></tr>';
+      }).join('');
+      html += '<div class="tbl-wrap mb-4"><table><thead><tr><th>階段</th><th>預估</th><th>實際</th><th>偏差</th></tr></thead><tbody>' + pRows + '</tbody></table></div>'
+        + (anyWarn ? '<div class="text-[10px] text-amber-500/70 px-1 mb-4 cursor-help" title="命名不一致被拆成兩列；點名稱可查出處，或用下方合併區處理">⚠ 有疑似重複的階段名</div>' : '<div class="mb-4"></div>');
+    } else if(hiddenPhaseCount > 0){
+      html += '<div class="flex items-center gap-2 mb-4 px-1"><span class="text-[10px] text-slate-600">階段回測：'+hiddenPhaseCount+' 項已隱藏</span>'
+        + '<button type="button" class="text-[10px] text-slate-500 hover:text-slate-300 underline decoration-dotted" onclick="showAllPhases()">全部顯示</button></div>';
+    }
+
+  return html;
+}
+
 function renderEstAcc(){
   var el = document.getElementById('est-acc-body'); if(!el) return;
   _estAccSrc = [];
-  var withEst = PJ.filter(function(p){ return (+p.estHrs||0) > 0; });
+  if(anyWtypes()){
+    // 有工種：依「業務類型 × 工種」的版面（沒有任何工種時維持下面原本的版面）
+    el.innerHTML = renderEstAccWt() + '<div id="dup-phase-panel"></div>';
+    renderDupPhasePanel();
+    return;
+  }
+  var PJs = PJ.filter(estIncluded);   // 手動排除的任務不計入統計（進行中消耗照常顯示）
+  var withEstAll = PJ.filter(function(p){ return (+p.estHrs||0) > 0; });
+  var withEst = withEstAll.filter(estIncluded);
   var done = withEst.filter(function(p){ return p.st === 'done'; });
-  var doneAll = PJ.filter(function(p){ return p.st === 'done'; });
-  var active = withEst.filter(function(p){ return p.st === 'active' && (p.hrs||0) > 0; });
+  var doneAll = PJs.filter(function(p){ return p.st === 'done'; });
+  var active = withEstAll.filter(function(p){ return p.st === 'active' && (p.hrs||0) > 0; });
   // 階段回測用：以已完成的階段為單位（已結案任務＋進行中／暫停中已打勾的階段），不要求填總預估
-  var _pa = estPhaseAgg(PJ);
+  var _pa = estPhaseAgg(PJs);
 
   if(!withEst.length && !doneAll.length && !_pa.anyPhaseData){
     el.innerHTML = '<div class="text-center py-8 text-sm text-slate-600">尚無填寫預估工時的任務<br><span class="text-xs text-slate-700">在任務詳情填寫「預估工時」，結案後即可累積估時數據</span></div>';
@@ -8687,77 +9137,10 @@ function renderEstAcc(){
     html += '<div class="text-[11px] text-slate-500 bg-slate-950/50 border border-slate-800 rounded-lg px-3 py-2 mb-4">尚無已結案的估時樣本</div>';
   }
 
-  // ---- 階段回測（獨立於總預估門檻，用 doneAll）----
-    // ---- 依階段回測（跨所有已結案任務彙整，依工時的階段標記；不要求填總預估）----
-    // 以 normPhase 為彙整鍵，避免空白/全半形/拼字差異把同一階段拆成兩列；顯示用首見原字串。
-    var byPhase = _pa.byPhase, miscKey = _pa.miscKey, anyPhaseData = _pa.anyPhaseData;
-    var hidePhases = getHiddenPhases();
-    var allPhaseKeys = Object.keys(byPhase).filter(function(k){ return byPhase[k].estArr.length || byPhase[k].actArr.length; });
-    var phaseKeys = allPhaseKeys.filter(function(k){ return hidePhases.indexOf(k) < 0; });
-    var hiddenPhaseCount = allPhaseKeys.length - phaseKeys.length;
-    if(anyPhaseData && phaseKeys.length){
-      // 哪些正規階段名屬於「疑似重複組」——只有這些單邊階段才值得警示（命名裂列）。
-      var dupNorms = {};
-      detectSimilarPhases().forEach(function(grp){ grp.norm.forEach(function(n){ dupNorms[n] = 1; }); });
-      var anyWarn = false;
-      var phaseHeadCtrl = hiddenPhaseCount > 0
-        ? '<button type="button" class="text-[10px] text-slate-500 hover:text-slate-300 underline decoration-dotted normal-case" onclick="showAllPhases()">顯示已隱藏的 '+hiddenPhaseCount+' 項</button>'
-        : '';
-      html += '<div class="flex items-center justify-between mb-2 px-1"><span class="text-[10px] font-semibold text-slate-500 uppercase tracking-wider flex items-center">各階段估時回測'+infoTip('以已完成的階段為單位、依工時的階段標記彙整：已結案任務全部計入，進行中／暫停中的任務只計入同名節點全部打勾的階段。偏差＝每案「實際÷預估」的中位數。粗體為平均，次行為中位數與範圍（×N 為案件數）；點預估／實際數字可查看組成。「尚無實際」代表還沒登工時；未標階段的工時不計入。同一案的同階段多個節點先在案內加總。只有正式階段名單內的階段各自成列，其餘折進「雜事」且不做偏差分析。')+'</span>'+phaseHeadCtrl+'</div>';
-      var pRows = phaseKeys.sort(function(a,b){
-        var as = byPhase[a].actArr.reduce(function(s,v){return s+v;},0);
-        var bs = byPhase[b].actArr.reduce(function(s,v){return s+v;},0);
-        return bs - as;
-      }).map(function(k){
-        var g = byPhase[k];
-        var estAvg = g.estArr.length ? g.estArr.reduce(function(s,v){return s+v;},0)/g.estArr.length : 0;
-        var actAvg = g.actArr.length ? g.actArr.reduce(function(s,v){return s+v;},0)/g.actArr.length : 0;
-        var hasBoth = estAvg > 0 && actAvg > 0;
-        var dv = estDevMedian(g.pairs);
-        var r = dv ? dv.r : null;
-        var devTxt, devCls;
-        if(r===null){ devTxt = hasBoth?'無同案對照':(estAvg>0?'尚無實際':'無預估'); devCls='text-slate-600'; }
-        else { devCls = r>1.05?'text-red-400':(r<0.95?'text-blue-400':'text-emerald-400'); devTxt=(r>=1?'+':'')+Math.round((r-1)*100)+'%'; }
-        var isMiscRow = (g.norm === miscKey);
-        if(isMiscRow){
-          // 雜事是異質內容的集合，做估時偏差分析沒有意義，只保留數字供概覽
-          devTxt = '—'; devCls = 'text-slate-600';
-        }
-        var warn = !isMiscRow && !hasBoth && !!dupNorms[g.norm];
-        if(warn) anyWarn = true;
-        var nameInner = warn
-          ? '<button type="button" class="text-left text-slate-300 hover:text-violet-300 underline decoration-dotted decoration-slate-600 underline-offset-2" onclick="showPhaseRefs(\'' + esc(g.norm).replace(/'/g,"\\'") + '\')" title="這個階段名疑似與另一個名稱重複，點擊查看出處">◇ ' + esc(g.label) + ' <span class="text-[9px] text-amber-500/70">⚠</span></button>'
-          : '<span class="text-slate-300">◇ ' + esc(g.label) + '</span>';
-        if(isMiscRow && (g.miscFrom||[]).length){
-          nameInner += '<div class="text-[9px] text-slate-600 mt-0.5 leading-snug" title="這些名稱不在正式階段名單內，統計時一律折進此列（原始資料未被改動）">含 ' + esc(g.miscFrom.slice(0,4).join('、')) + (g.miscFrom.length>4?(' 等 '+g.miscFrom.length+' 種'):'') + '</div>';
-        }
-        var hideBtn = ' <button type="button" class="text-slate-700 hover:text-red-400 text-[10px] ml-1 align-middle" title="隱藏此階段" onclick="toggleHidePhase(\''+esc(g.norm).replace(/'/g,"\\'")+'\')">✕</button>';
-        return '<tr><td>' + nameInner + hideBtn + '</td>'
-          + _srcCell(g.estArr, g.estSrc, '◇ ' + g.label + '｜階段預估來源')
-          + _srcCell(g.actArr, g.actSrc, '◇ ' + g.label + '｜階段實際工時來源')
-          + '<td class="font-mono text-xs ' + devCls + '">' + devTxt + '</td></tr>';
-      }).join('');
-      html += '<div class="tbl-wrap mb-4"><table><thead><tr><th>階段</th><th>預估</th><th>實際</th><th>偏差</th></tr></thead><tbody>' + pRows + '</tbody></table></div>'
-        + (anyWarn ? '<div class="text-[10px] text-amber-500/70 px-1 mb-4 cursor-help" title="命名不一致被拆成兩列；點名稱可查出處，或用下方合併區處理">⚠ 有疑似重複的階段名</div>' : '<div class="mb-4"></div>');
-    } else if(hiddenPhaseCount > 0){
-      html += '<div class="flex items-center gap-2 mb-4 px-1"><span class="text-[10px] text-slate-600">階段回測：'+hiddenPhaseCount+' 項已隱藏</span>'
-        + '<button type="button" class="text-[10px] text-slate-500 hover:text-slate-300 underline decoration-dotted" onclick="showAllPhases()">全部顯示</button></div>';
-    }
+  html += estPhaseTableHtml(_pa, '');
 
-  // ---- 進行中：進度燃燒 ----
-  if(active.length){
-    html += '<div class="text-[10px] font-semibold text-slate-500 uppercase tracking-wider mb-2 px-1">進行中任務的工時消耗</div>'
-      + active.map(function(p){
-        var pct = Math.round((p.hrs / p.estHrs) * 100);
-        var over = pct > 100;
-        var barPct = Math.min(pct, 100);
-        return '<div class="mb-2.5 cursor-pointer" onclick="openDetail(' + p.id + ')">'
-          + '<div class="flex items-center justify-between text-xs mb-1"><span class="text-slate-300">' + esc(p.name) + '</span>'
-          + '<span class="font-mono ' + (over ? 'text-red-400 font-semibold' : (pct > 80 ? 'text-amber-400' : 'text-slate-500')) + '">' + formatHrs(p.hrs) + ' / ' + formatHrs(p.estHrs) + '（' + pct + '%）' + (over ? ' 已超估 ⚠' : '') + '</span></div>'
-          + '<div class="h-1.5 bg-slate-800 rounded-full overflow-hidden"><div class="h-full rounded-full" style="width:' + barPct + '%;background:' + (over ? '#ef4444' : (pct > 80 ? '#f59e0b' : '#3b82f6')) + '"></div></div>'
-          + '</div>';
-      }).join('');
-  }
+  html += estActiveHtml(active, null);
+  html += estExcludedNoteHtml();
   // ---- 疑似重複階段名面板（命名不一致偵測 + 批次合併）：放在報表層級，不受有無已結案影響 ----
   html += '<div id="dup-phase-panel"></div>';
   el.innerHTML = html;
@@ -9644,7 +10027,7 @@ var AIX_BLOCKS = {
   general:[['整體產出與金流','計費／不計酬工時、期間實收、發包支出'], ['每週工時','逐週工時與上班／休假天數'], ['休假與作息','上班日、請假、加班週末、工時結構'], ['活躍專案數','期間有活動的專案件數（數值）'], ['活躍專案明細','每個專案的進度、工時、應收與已收']],
   cash:[['本月','進行中的月份（數值）'], ['每月現金流','12 個月的收支／淨結餘／產值表，含逐月消費名目金額'], ['現金流摘要','合計、月均、負結餘月份、外幣原幣'], ['已結案待收','結案未收款與帳齡'], ['預計收入','未結案任務的預計未收'], ['應付外包','尚未付給外包的款項']],
   hrs:[['工時總覽','總工時、上班日均、超時天數、連續工作天數'], ['每週工時','逐週工時、達成週目標、加班週末'], ['星期分佈','每個星期幾的平均工時'], ['超時日','超過每日上限的日子'], ['類型佔比','依業務類型的工時佔比'], ['階段佔比','依階段的工時佔比'], ['任務排行','投入最多的任務（前 8）'], ['休假','請假與加班週末天數']],
-  est:[['整體偏差','樣本數、預估與實際合計、整體偏差'], ['依案型','各案型的預估／實際／偏差'], ['依階段','各階段估時回測（與分析頁同源）'], ['低估個案','實際超出預估最多的個案（前 8）'], ['提早完成個案','比預估快完成的個案（前 3）'], ['進行中風險','進行中已用掉 80% 以上預估的任務']],
+  est:[['整體偏差','樣本數、預估與實際合計、整體偏差'], ['依案型','各案型的預估／實際／偏差'], ['依工種','各「業務類型 × 工種」的件數、偏差與各階段實際中位（沒有工種時整行省略）'], ['依階段','各階段估時回測（與分析頁同源）'], ['低估個案','實際超出預估最多的個案（前 8）'], ['提早完成個案','比預估快完成的個案（前 3）'], ['進行中風險','進行中已用掉 80% 以上預估的任務']],
   profit:[['獲利總覽','件數、總工時、淨產值、整體時薪'], ['依類型','各業務類型的實際時薪'], ['依標籤','各標籤的實際時薪'], ['時薪最低','時薪最低的個案（前 5）'], ['時薪最高','時薪最高的個案（前 5）'], ['外包毛利','外包／轉包的毛利與毛利率']],
   sched:[['排程總覽','剩餘工時、30 天負荷率、預計完工日'], ['各階段','進行中任務各階段的預計完成與餘裕'], ['未來八週','未來 8 週的產能、已排、空檔'], ['未排入任務','未填預估、外包、暫停等沒算進產能的任務']]
 };
@@ -9768,6 +10151,7 @@ est: [
 '',
 '## 2. 依案型',
 '{{依案型}}',
+'{{依工種}}',
 '',
 '## 3. 依階段（跨已結案任務，每案每階段算一筆）',
 '{{依階段}}',
@@ -10186,7 +10570,8 @@ aixCollect.hrs = function(){
 
 /* ─────────── 🎯 估時 ─────────── */
 aixCollect.est = function(){
-  var doneAll = PJ.filter(function(p){ return p.st === 'done'; });
+  var nEx = PJ.filter(function(p){ return p.st === 'done' && p.estExclude; }).length;
+  var doneAll = PJ.filter(function(p){ return p.st === 'done' && estIncluded(p); });   // 手動排除的任務不計入
   var done = doneAll.filter(function(p){ return (+p.estHrs || 0) > 0; });
   var hideT = getHiddenTypes(), hideP = getHiddenPhases();
   var b1 = '';
@@ -10198,6 +10583,7 @@ aixCollect.est = function(){
     b1 = '- 樣本：' + done.length + ' 件已結案（另有 ' + (doneAll.length - done.length) + ' 件結案時沒填預估）\n'
       + '- 預估合計 ' + formatHrs(se) + ' / 實際合計 ' + formatHrs(sa) + '，整體偏差（每案實際÷預估的中位數）' + (dvAll ? aixDev(r) + '（' + dvAll.n + ' 件）' : '—');
     if(dvAll && r > 1.05) b1 += '\n- 分析頁目前的建議：直覺估時 × ' + (Math.ceil(r * 20) / 20).toFixed(2) + ' 作為保守值';
+    if(nEx) b1 += '\n- 使用者手動排除 ' + nEx + ' 件已結案任務（例如練習作），不計入任何統計';
   }
   var bT = '';
   if(done.length){
@@ -10214,7 +10600,7 @@ aixCollect.est = function(){
     }).sort(function(a, b){ return b.sort - a.sort; }).map(function(x){ return x.row; }));
     if(bT && hideT.length) bT += '\n（使用者在分析頁隱藏了 ' + hideT.length + ' 個案型，已排除）';
   }
-  var agg = estPhaseAgg(PJ), bP = ''; // 以已完成的階段為單位（與分析頁同源）
+  var agg = estPhaseAgg(PJ.filter(estIncluded)), bP = ''; // 以已完成的階段為單位（與分析頁同源）
   var pk = Object.keys(agg.byPhase).filter(function(k){ var g = agg.byPhase[k]; return (g.estArr.length || g.actArr.length) && hideP.indexOf(k) < 0; });
   if(agg.anyPhaseData && pk.length){
     bP = aixTable(['階段', '預估平均', '實際平均', '實際中位', '偏差'], pk.sort(function(a, b){ return aixSum(agg.byPhase[b].actArr) - aixSum(agg.byPhase[a].actArr); }).map(function(k){
@@ -10232,7 +10618,9 @@ aixCollect.est = function(){
   function caseRow(c){ return [c.p.name, aixCat(c.p), formatHrs(c.p.estHrs), formatHrs(c.p.hrs), aixDev(c.r), c.p.edate || '—']; }
   var risk = PJ.filter(function(p){ return p.st === 'active' && (+p.estHrs || 0) > 0 && (p.hrs || 0) / p.estHrs >= 0.8; })
     .sort(function(a, b){ return (b.hrs / b.estHrs) - (a.hrs / a.estHrs); });
-  return {fields:aixCommonFields(toLocalDate()),
+  var fEst = aixCommonFields(toLocalDate());
+  fEst['依工種'] = aixEstWtText(hideT, hideP); // 沒有工種時是空字串，該行自動省略
+  return {fields:fEst,
     blocks:{'整體偏差':b1, '依案型':bT, '依階段':bP,
       '低估個案':aixTable(cHead, over.slice(0, 8).map(caseRow)),
       '提早完成個案':aixTable(cHead, under.slice(0, 3).map(caseRow)),
@@ -11540,16 +11928,25 @@ function setReserveWk(pid, val){
 }
 
 /* ---- 未填預估的暫估值：已結案、自己執行、有實際工時的任務取中位數 ----
-   同業務類型 ≥ 3 件優先；不足則用全體（≥ 3 件）；再不足就不暫估。 */
+   同「業務類型 × 工種」≥ 3 件最優先；再來同業務類型 ≥ 3 件；不足則用全體（≥ 3 件）；再不足就不暫估。
+   手動排除估時統計的任務（estExclude）不納入。 */
 var SCHED_PROV_MIN_N = 3;
 function schedProvisionalEst(p){
   var done = PJ.filter(function(x){
-    return x.st === 'done' && (+x.hrs||0) > 0 && x.execMode !== 'outsource' && x.execMode !== 'resell' && !isRecurring(x);
+    return x.st === 'done' && (+x.hrs||0) > 0 && x.execMode !== 'outsource' && x.execMode !== 'resell' && !isRecurring(x) && !x.estExclude;
   });
   function med(arr){
     arr = arr.slice().sort(function(a,b){ return a-b; });
     var n = arr.length;
     return n % 2 ? arr[(n-1)/2] : (arr[n/2-1] + arr[n/2]) / 2;
+  }
+  var wt = projWtype(p);
+  if(wt){
+    var sw = done.filter(function(x){ return x.type === p.type && x.wtype === wt.id && x.bill !== 'hourly'; }).map(function(x){ return +x.hrs; });
+    if(sw.length >= SCHED_PROV_MIN_N){
+      var cw = catBy(p.type);
+      return {est: Math.round(med(sw)*2)/2, src: ((cw && cw.name) ? cw.name + ' › ' : '') + wt.name, n: sw.length};
+    }
   }
   var same = done.filter(function(x){ return x.type === p.type; }).map(function(x){ return +x.hrs; });
   if(same.length >= SCHED_PROV_MIN_N){
