@@ -687,6 +687,7 @@ html[data-mod-off~="batch"] [data-mod="batch"]{display:none !important;}
         <div class="create-title basis-full">＋ 新增任務</div>
         <div class="flex flex-col gap-1 flex-1 min-w-[180px]"><label class="text-[10px] text-slate-500 uppercase tracking-wider">任務名稱</label><input type="text" id="pj-name" class="inp py-2" placeholder="例如：主視覺插畫設計" onkeydown="if(event.key==='Enter')addProj()"></div>
         <div class="flex flex-col gap-1 w-28"><label class="text-[10px] text-slate-500 uppercase tracking-wider">類型</label><select id="pj-type" class="inp py-2" onchange="onQuickTypeChange()"></select></div>
+        <div class="flex flex-col gap-1 w-32 hidden" id="pj-wtype-wrap"><label class="text-[10px] text-slate-500 uppercase tracking-wider flex items-center">工種<span id="pj-wtype-tip"></span><button type="button" class="ml-auto normal-case tracking-normal text-slate-500 hover:text-sky-400" onclick="goTab('cat')" title="到分類管理編輯工種與階段模板">管理</button></label><select id="pj-wtype" class="inp py-2" onchange="onQuickWtypeChange()"></select></div>
         <div class="flex flex-col gap-1 w-36" id="pj-grp-wrap" data-mod="grp"><label class="text-[10px] text-slate-500 uppercase tracking-wider">群組</label><select id="pj-grp" class="inp py-2"></select></div>
         <button class="btn btn-solid py-2 px-5 flex-shrink-0" onclick="addProj()">+ 建立</button>
         <button class="btn py-2 px-3 flex-shrink-0 text-xs text-slate-400" data-mod="batch" onclick="openBatchCreate()" title="一次建立多張任務（可從試算表貼上）">批量</button>
@@ -1184,12 +1185,12 @@ html[data-mod-off~="batch"] [data-mod="batch"]{display:none !important;}
   </div>
 
   <div id="v-cat" class="hidden editorial-page">
-    <div class="hint-bar"><strong>業務類型</strong>用於區分案件的工作性質（如插畫、UI設計、顧問），會顯示在任務卡片上並影響分析頁的圓餅圖統計。<strong>標籤</strong>用於彈性分組（如急件標籤、特定活動標籤），可在任務一覽頁多選篩選，兩者可同時使用。</div>
+    <div class="hint-bar"><strong>業務類型</strong>是業務線：為誰、為什麼而做（如商業案、私人委託、自有專案），影響時間配置、時薪分析與圓餅圖統計。<strong>工種</strong>是做什麼：掛在業務類型底下（如立繪、SD、場景），決定建立任務時帶入的階段模板與工時，可以不設。<strong>標籤</strong>是彈性分組（如急件、特定活動），可在任務一覽頁多選篩選，三者可同時使用。</div>
     <!-- 類型新增列 -->
     <div class="flex flex-wrap gap-3 items-end mb-5 pb-5 border-b border-slate-800">
       <div class="flex flex-col gap-1">
         <span class="text-[10px] text-slate-500 uppercase tracking-wider font-semibold">業務類型</span>
-        <input type="text" id="cat-name" class="inp w-56" placeholder="例如：插畫、UI設計、顧問...">
+        <input type="text" id="cat-name" class="inp w-64 max-w-full" placeholder="例如：商業案、私人委託、自有專案" onkeydown="if(event.key==='Enter')addCat()">
       </div>
       <select id="cat-color" class="inp w-28 self-end">
         <option value="blue">藍色</option><option value="teal">青綠</option><option value="purple">紫色</option>
@@ -1198,7 +1199,10 @@ html[data-mod-off~="batch"] [data-mod="batch"]{display:none !important;}
       </select>
       <button class="btn btn-solid self-end" onclick="addCat()">+ 新增</button>
     </div>
-    <div id="cat-list" class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2 mb-10"></div>
+    <div class="mb-10">
+      <div id="cat-list" class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2 items-start"></div>
+      <div id="cat-unassigned" class="hidden mt-4"></div>
+    </div>
 
     <!-- 標籤區塊 -->
     <div class="border-t border-slate-800 pt-6">
@@ -4041,6 +4045,7 @@ function toggleExecMode(px) {
 function syncSel(){
   // 1. 原有邏輯：更新任務建立面板的選單
   document.getElementById('pj-type').innerHTML=CATS.map(c=>'<option value="'+c.id+'">'+esc(c.name)+'</option>').join('');
+  refreshQuickWtype(false);   // 類型選單重建後回到第一個類型，工種跟著重設
   // 已完成的群組不列入「新建任務」下拉，避免名單無限變長（篩選用下拉仍保留全部）
   var go='<option value="">— 無 —</option>'+GRPS.filter(g=>g.st!=='done').map(g=>'<option value="'+g.id+'">'+esc(g.name)+'</option>').join('');
   document.getElementById('pj-grp').innerHTML=go;
@@ -4138,6 +4143,7 @@ function updateProjField(id, field, value) {
   var p = pBy(id);
   if (!p) return;
   var old = {budget:p.budget, hrate:p.hrate, earned:p.earned, bill:p.bill, st:p.st};
+  var wtRedraw = false;   // 工種選單要不要重繪（沒有用工種的人維持原本不重繪）
   
   if (['budget', 'hrate', 'vendorCost', 'earned', 'estHrs'].indexOf(field) !== -1) {
     p[field] = parseFloat(value) || 0;
@@ -4148,6 +4154,16 @@ function updateProjField(id, field, value) {
     if(_dw && CUR_DETAIL===id){ _dw.classList.toggle('hidden', p.st!=='done'); var _di=_dw.querySelector('input'); if(_di) _di.value=p.completedAt||''; }
   } else if (field === 'nonBillable') {
     p[field] = value;
+  } else if (field === 'type') {
+    wtRedraw = !!p.wtype || catWtypes(catById(p.type)).length > 0 || catWtypes(catById(value)).length > 0;
+    if (p.type !== value) delete p.wtype;   // 換業務類型時工種清空
+    p.type = value;
+  } else if (field === 'wtype') {
+    wtRedraw = true;
+    var _wc = catById(p.type);
+    if (wtypeIn(_wc, value)) p.wtype = value; else delete p.wtype;
+    // 任務還沒有階段時，選了工種就自動帶入模板；已有階段只提供「套用模板」按鈕
+    if (p.wtype && !(p.milestones||[]).length && applyTplPhases(p, _wc, true)) showToast('已帶入「'+projWtype(p).name+'」的階段模板');
   } else {
     p[field] = value;
   }
@@ -4161,6 +4177,10 @@ function updateProjField(id, field, value) {
   if(!document.getElementById('v-tag').classList.contains('hidden')) rTagStats();
   // 觸發延遲同步
   save(); 
+  if(wtRedraw && CUR_DETAIL === id && document.getElementById('detail-panel').classList.contains('open')){
+    openDetail(id);   // 重繪工種選單與「套用模板」按鈕
+    if(field === 'wtype') warnMsAfterEdate(p);
+  }
   if(field === 'edate'){
     // 詳情面板開著且有階段：重繪以更新「晚於迄」的紅字標示
     if(CUR_DETAIL === id && (p.milestones||[]).length && document.getElementById('detail-panel').classList.contains('open')) openDetail(id);
@@ -4498,19 +4518,215 @@ function rVendors(){
 })();
 
 
+/* ---- 工種：掛在業務類型底下的子分類 ----
+   CATS[i].wtypes = [{id, name, tplPhases:[{name, est}]}]；任務 PJ[i].wtype = 工種 id（存 id，改名不斷連結）。
+   完全選用：類型底下沒有工種時，畫面與行為跟以前一樣。工種跟著 CATS 存檔／同步／匯入匯出，不另設鍵值。 */
+function catById(id){ return CATS.find(function(c){ return c.id === id; }) || null; }
+function catWtypes(cat){ return (cat && Array.isArray(cat.wtypes)) ? cat.wtypes : []; }
+function wtypeIn(cat, wid){ return wid ? (catWtypes(cat).find(function(w){ return w.id === wid; }) || null) : null; }
+function projWtype(p){ return p ? wtypeIn(catById(p.type), p.wtype) : null; }
+// 計時制、常態任務不套用工種模板（照舊只看業務類型）
+function wtypeTplSkip(p){ return !!p && (p.bill === 'hourly' || isRecurring(p)); }
+// 帶入階段用的模板：工種有模板 → 工種模板；否則 → 業務類型的「預設階段」（未指定工種時使用）
+function phaseTplSrc(cat, wt, p){
+  if(wt && !wtypeTplSkip(p) && wt.tplPhases && wt.tplPhases.length) return {phases:wt.tplPhases, from:'wtype', label:wt.name};
+  if(cat && cat.tplPhases && cat.tplPhases.length) return {phases:cat.tplPhases, from:'cat', label:cat.name};
+  return null;
+}
+function tplPhaseText(phases){
+  var tot = 0;
+  var s = (phases||[]).map(function(x){ tot += (+x.est||0); return x.name + ((+x.est||0) > 0 ? ' ' + formatHrs(+x.est) : ''); }).join('、');
+  return s + (tot > 0 ? '（共 ' + formatHrs(tot) + '）' : '');
+}
+function wtypeOptionsHtml(cat, cur){
+  return '<option value="">— 未指定 —</option>' + catWtypes(cat).map(function(w){
+    return '<option value="'+esc(w.id)+'" '+(w.id===cur?'selected':'')+'>'+esc(w.name)+'</option>';
+  }).join('');
+}
+// 任務表單工種選單旁的提示：選這個工種會帶入什麼
+function wtypeTipText(cat, wt){
+  if(!wt) return '選了工種，建立任務時會帶入該工種的階段與工時模板；不選則照業務類型的預設。工種在「分類管理」新增與編輯。';
+  var src = phaseTplSrc(cat, wt, null);
+  if(src && src.from === 'wtype') return '會帶入「'+wt.name+'」模板：'+tplPhaseText(src.phases)+'。任務已有階段時不會自動覆蓋。';
+  return '「'+wt.name+'」還沒有階段模板'+(src ? '，暫用業務類型的預設：'+tplPhaseText(src.phases) : '')+'。可在「分類管理」設定。';
+}
+function wtypeUseCount(catId, wid){ return PJ.filter(function(p){ return p.type === catId && p.wtype === wid; }).length; }
+
+var _catOpen = {};
 function rCats(){
   var el=document.getElementById('cat-list');
   el.innerHTML=CATS.map(c=>{
     var dot='<span class="w-2.5 h-2.5 rounded-full flex-shrink-0" style="background:'+(BC[c.color]||BC.gray).text+'"></span>';
     var days=c.defaultDays?'<span class="text-[10px] text-slate-500 ml-1">('+c.defaultDays+'天)</span>':'';
-    return '<div class="flex items-center justify-between px-3 py-2 rounded-lg border border-slate-800/60 bg-slate-900/40 hover:bg-slate-800/40 transition-colors group">'+
-      '<span class="text-sm text-slate-300 flex items-center gap-2">'+dot+esc(c.name)+days+'</span>'+
-      '<div class="flex items-center gap-1">'+
-        '<button class="text-[10px] text-slate-600 hover:text-blue-400 transition-colors px-1 opacity-0 group-hover:opacity-100" onclick="editCat(\''+c.id+'\')">✎</button>'+
-        '<button class="text-[10px] text-slate-600 hover:text-red-400 transition-colors px-1" onclick="CATS=CATS.filter(x=>x.id!==\''+c.id+'\');save();rCats();syncSel()">✕</button>'+
+    var wts=catWtypes(c), open=!!_catOpen[c.id], cid=esc(c.id);
+    var head='<div class="flex items-center justify-between gap-2">'+
+      '<span class="text-sm text-slate-300 flex items-center gap-2 min-w-0">'+dot+'<span class="truncate">'+esc(c.name)+'</span>'+days+'</span>'+
+      '<div class="flex items-center gap-1 flex-shrink-0">'+
+        '<button type="button" class="cat-wt-toggle text-[10px] text-slate-500 hover:text-sky-400 transition-colors px-1" aria-expanded="'+open+'" onclick="toggleCatWt(\''+cid+'\')" title="展開／收合工種">工種 '+wts.length+' '+(open?'▴':'▾')+'</button>'+
+        '<button type="button" class="text-[10px] text-slate-500 hover:text-blue-400 transition-colors px-1" onclick="editCat(\''+cid+'\')" title="編輯業務類型" aria-label="編輯業務類型 '+esc(c.name)+'">✎</button>'+
+        '<button type="button" class="text-[10px] text-slate-600 hover:text-red-400 transition-colors px-1" onclick="delCat(\''+cid+'\')" title="刪除業務類型" aria-label="刪除業務類型 '+esc(c.name)+'">✕</button>'+
       '</div>'+
     '</div>';
+    var body='';
+    if(open){
+      var rows=wts.length ? wts.map(function(w, i){
+        var n=wtypeUseCount(c.id, w.id), wid=esc(w.id);
+        var tpl=(w.tplPhases&&w.tplPhases.length)?tplPhaseText(w.tplPhases):'<span class="text-slate-600">未設模板</span>';
+        return '<div class="cat-wt-row flex flex-wrap items-center gap-x-2 gap-y-0.5 py-1.5 border-b border-slate-800/60 last:border-b-0">'+
+          '<button type="button" class="text-xs text-slate-200 hover:text-sky-300 text-left min-w-0 flex-1" onclick="editWtype(\''+cid+'\',\''+wid+'\')" title="編輯名稱與階段模板">'+esc(w.name)+(n?'<span class="text-[10px] text-slate-500 ml-1.5">'+n+' 張</span>':'')+'</button>'+
+          '<span class="flex items-center gap-0.5 flex-shrink-0">'+
+            '<button type="button" class="text-[10px] text-slate-500 hover:text-sky-400 px-1 disabled:opacity-30" '+(i===0?'disabled':'')+' onclick="moveWtype(\''+cid+'\',\''+wid+'\',-1)" title="上移" aria-label="上移">↑</button>'+
+            '<button type="button" class="text-[10px] text-slate-500 hover:text-sky-400 px-1 disabled:opacity-30" '+(i===wts.length-1?'disabled':'')+' onclick="moveWtype(\''+cid+'\',\''+wid+'\',1)" title="下移" aria-label="下移">↓</button>'+
+            '<button type="button" class="text-[10px] text-slate-500 hover:text-blue-400 px-1" onclick="editWtype(\''+cid+'\',\''+wid+'\')" title="編輯" aria-label="編輯工種 '+esc(w.name)+'">✎</button>'+
+            '<button type="button" class="text-[10px] text-slate-600 hover:text-red-400 px-1" onclick="delWtype(\''+cid+'\',\''+wid+'\')" title="刪除" aria-label="刪除工種 '+esc(w.name)+'">✕</button>'+
+          '</span>'+
+          '<div class="basis-full text-[10px] text-slate-500 leading-snug">'+tpl+'</div>'+
+        '</div>';
+      }).join('') : '<div class="text-[11px] text-slate-500 leading-relaxed py-1">還沒有工種。新增後，建立任務時會自動帶入階段與工時。<br><span class="text-slate-600">如果你的業務類型本身已經很具體，可以不設工種。</span></div>';
+      body='<div class="cat-wt-body mt-2 pt-2 border-t border-slate-800/60">'+rows+
+        '<div class="flex items-center gap-1.5 mt-2">'+
+          '<input type="text" id="wt-new-'+cid+'" class="inp py-1 text-xs flex-1 min-w-0" placeholder="例如：立繪、SD、場景" aria-label="新增工種名稱" onkeydown="if(event.key===\'Enter\')addWtype(\''+cid+'\')">'+
+          '<button type="button" class="btn btn-sm flex-shrink-0" onclick="addWtype(\''+cid+'\')">＋ 工種</button>'+
+        '</div>'+
+      '</div>';
+    }
+    return '<div class="cat-card px-3 py-2 rounded-lg border border-slate-800/60 bg-slate-900/40 transition-colors">'+head+body+'</div>';
   }).join('');
+  rUnassignedWtypes();
+}
+function toggleCatWt(cid){
+  _catOpen[cid]=!_catOpen[cid]; rCats();
+  if(_catOpen[cid]){ var inp=document.getElementById('wt-new-'+cid); if(inp && !catWtypes(catById(cid)).length) inp.focus(); }
+}
+// 業務類型刪除前先確認（原本按 ✕ 直接刪除）；任務本身不刪，類型欄位照舊保留原值
+function delCat(cid){
+  var c=catById(cid); if(!c) return;
+  var n=PJ.filter(function(p){ return p.type===cid; }).length, w=catWtypes(c).length;
+  var msg='刪除業務類型「'+c.name+'」？'
+    + (w ? '\n底下的 '+w+' 個工種與它們的階段模板也會一起刪除。' : '')
+    + (n ? '\n有 '+n+' 張任務使用這個類型；任務本身不會刪除，但之後不再對應到任何業務類型。' : '');
+  if(!confirm(msg)) return;
+  CATS=CATS.filter(function(x){ return x.id!==cid; });
+  delete _catOpen[cid];
+  save(); rCats(); syncSel();
+}
+function addWtype(cid){
+  var c=catById(cid); if(!c) return;
+  var inp=document.getElementById('wt-new-'+cid); if(!inp) return;
+  var n=inp.value.trim(); if(!n) return;
+  if(catWtypes(c).some(function(w){ return w.name===n; })){ showToast('「'+c.name+'」底下已有「'+n+'」', 'amber'); return; }
+  if(!Array.isArray(c.wtypes)) c.wtypes=[];
+  c.wtypes.push({id:nextStrId('w'), name:n, tplPhases:[]});
+  save(); rCats(); syncSel();
+  var again=document.getElementById('wt-new-'+cid); if(again) again.focus();
+}
+function moveWtype(cid, wid, dir){
+  var c=catById(cid), arr=catWtypes(c);
+  var i=arr.findIndex(function(w){ return w.id===wid; }), j=i+dir;
+  if(i<0 || j<0 || j>=arr.length) return;
+  var t=arr[i]; arr[i]=arr[j]; arr[j]=t;
+  save(); rCats(); syncSel();
+}
+function editWtype(cid, wid){
+  var c=catById(cid), w=wtypeIn(c, wid); if(!w) return;
+  var html='<div class="flex flex-col gap-4">'+
+    '<div><label class="text-xs text-slate-400 block mb-1">名稱</label><input id="ew-name" class="inp" value="'+esc(w.name)+'"><p class="text-[10px] text-slate-600 mt-1">屬於「'+esc(c.name)+'」。改名不影響已指定這個工種的任務。</p></div>'+
+    '<div class="border-t border-slate-700/50 pt-4">'+
+      '<label class="text-xs text-slate-500 mb-1 flex items-center">階段模板'+infoTip('建立任務時選了這個工種，就帶入這些階段與工時（工時加總即為總預估）；任務已有階段時不自動覆蓋，可在詳情面板按「套用模板」。估時參考順序：這份工種模板 → 沒有模板時用業務類型的預設階段；不借用其他業務類型的同名工種。計時制與常態任務不套用工種模板。')+'</label>'+
+      '<div id="ec-ph-rows" class="flex flex-col gap-1.5">'+(w.tplPhases||[]).map(function(x){ return ecPhRowHtml(x.name, x.est); }).join('')+'</div>'+
+      '<button type="button" class="text-[11px] text-slate-500 hover:text-sky-400 mt-1.5" onclick="ecAddPhRow()">＋ 階段</button>'+
+    '</div>'+
+  '</div>';
+  openModal('編輯工種', html, function(){
+    var n=document.getElementById('ew-name').value.trim(); if(!n) return false;
+    if(catWtypes(c).some(function(x){ return x!==w && x.name===n; })){ showToast('「'+c.name+'」底下已有「'+n+'」', 'amber'); return false; }
+    w.name=n;
+    w.tplPhases=Array.prototype.map.call(document.querySelectorAll('#ec-ph-rows .ec-ph-row'), function(r){
+      return {name:r.querySelector('select').value, est:Math.max(0, parseFloat(r.querySelector('input').value)||0)};
+    }).filter(function(x){ return x.name; });
+    save(); rCats(); syncSel();
+  }, '儲存');
+}
+// 刪除工種：有任務在用時，讓使用者選「改成未指定」或「併入其他工種」
+function delWtype(cid, wid){
+  var c=catById(cid), w=wtypeIn(c, wid); if(!w) return;
+  var users=PJ.filter(function(p){ return p.type===cid && p.wtype===wid; });
+  var drop=function(target){
+    users.forEach(function(p){ if(target) p.wtype=target; else delete p.wtype; });
+    c.wtypes=catWtypes(c).filter(function(x){ return x.id!==wid; });
+    save(); rCats(); syncSel(); rProj();
+    if(CUR_DETAIL && users.some(function(p){ return p.id===CUR_DETAIL; }) && document.getElementById('detail-panel').classList.contains('open')) openDetail(CUR_DETAIL);
+  };
+  if(!users.length){ if(confirm('刪除工種「'+w.name+'」與它的階段模板？')) drop(null); return; }
+  var others=catWtypes(c).filter(function(x){ return x.id!==wid; });
+  var html='<div class="flex flex-col gap-3 text-sm">'+
+    '<p class="text-slate-300">有 <strong>'+users.length+'</strong> 張任務指定了「'+esc(w.name)+'」。刪除後這些任務要：</p>'+
+    '<label class="flex items-center gap-2 cursor-pointer"><input type="radio" name="dw-mode" value="none" checked class="accent-blue-500"> 改成未指定工種</label>'+
+    (others.length?'<label class="flex items-center gap-2 cursor-pointer flex-wrap"><input type="radio" name="dw-mode" value="merge" class="accent-blue-500"> 併入其他工種 <select id="dw-target" class="inp py-1 text-xs w-auto" onfocus="document.querySelector(\'input[name=dw-mode][value=merge]\').checked=true">'+others.map(function(x){ return '<option value="'+esc(x.id)+'">'+esc(x.name)+'</option>'; }).join('')+'</select></label>':'')+
+    '<p class="text-[11px] text-slate-500">任務的階段、工時與其他資料不會變動。</p>'+
+  '</div>';
+  openModal('刪除工種「'+w.name+'」', html, function(){
+    var m=document.querySelector('input[name=dw-mode]:checked');
+    drop(m && m.value==='merge' ? document.getElementById('dw-target').value : null);
+  }, '刪除');
+}
+// ---- 未指定工種的任務：依名稱關鍵字建議工種，一鍵確認（只寫入 wtype，不動階段）----
+function wtypeKeys(name){
+  return String(name||'').split(/[（）()、／\/·・\s]+/).map(function(s){ return s.replace(/^含/, '').trim().toLowerCase(); }).filter(function(s){ return s.length >= 1; });
+}
+function suggestWtype(p){
+  var nm=String(p.name||'').toLowerCase(), best=null, bestLen=0;
+  catWtypes(catById(p.type)).forEach(function(w){
+    wtypeKeys(w.name).forEach(function(k){ if(k.length>bestLen && nm.indexOf(k)!==-1){ best=w; bestLen=k.length; } });
+  });
+  return best;
+}
+function unassignedWtypeTasks(){
+  return PJ.filter(function(p){
+    if(wtypeTplSkip(p)) return false;                 // 計時制、常態任務不設工種
+    var c=catById(p.type);
+    return catWtypes(c).length && !wtypeIn(c, p.wtype);
+  });
+}
+var _uwOpen=false;
+function rUnassignedWtypes(){
+  var el=document.getElementById('cat-unassigned'); if(!el) return;
+  var list=unassignedWtypeTasks();
+  if(!list.length){ el.innerHTML=''; el.classList.add('hidden'); return; }
+  el.classList.remove('hidden');
+  var sugN=0;
+  var rows=list.map(function(p){
+    var c=catById(p.type), s=suggestWtype(p); if(s) sugN++;
+    return '<div class="uw-row flex flex-wrap items-center gap-x-3 gap-y-1 py-2 border-b border-slate-800/60 last:border-b-0">'+
+      '<span class="text-xs text-slate-200 flex-1 min-w-[160px]"><button type="button" class="text-left hover:text-sky-300" onclick="openDetail('+p.id+')">'+esc(p.name)+'</button>'+
+        '<span class="text-[10px] text-slate-500 ml-2">'+esc(c.name)+(p.st==='done'?' · 已完成':'')+'</span></span>'+
+      '<span class="flex items-center gap-1.5 flex-shrink-0">'+
+        '<select class="inp py-1 text-xs w-auto" id="uw-sel-'+p.id+'" aria-label="'+esc(p.name)+' 的工種">'+wtypeOptionsHtml(c, s?s.id:'')+'</select>'+
+        (s?'<span class="text-[10px] text-slate-600">建議</span>':'')+
+        '<button type="button" class="btn btn-sm" onclick="confirmWtype('+p.id+')">確認</button>'+
+      '</span>'+
+    '</div>';
+  }).join('');
+  el.innerHTML='<details class="border border-slate-800/60 rounded-lg bg-slate-900/30 px-3 py-2"'+(_uwOpen?' open':'')+' ontoggle="_uwOpen=this.open">'+
+    '<summary class="text-sm text-slate-300 cursor-pointer select-none">未指定工種的任務 <span class="text-slate-500">（'+list.length+'）</span></summary>'+
+    '<p class="text-[11px] text-slate-500 mt-2 mb-1 leading-relaxed">業務類型底下有工種、但任務還沒指定的會列在這裡（計時制與常態任務不列）。依任務名稱建議工種，按「確認」才會寫入；只記錄工種，不改階段與工時。</p>'+
+    (sugN?'<div class="mb-1"><button type="button" class="btn btn-sm" onclick="confirmAllWtype()">套用全部建議（'+sugN+' 張）</button></div>':'')+
+    rows+
+  '</details>';
+}
+function confirmWtype(pid){
+  var p=pBy(pid), sel=document.getElementById('uw-sel-'+pid); if(!p||!sel) return;
+  if(!sel.value){ showToast('請先選工種', 'amber'); return; }
+  p.wtype=sel.value;
+  save(); rCats(); rProj();
+}
+function confirmAllWtype(){
+  var list=unassignedWtypeTasks().map(function(p){ return {p:p, s:suggestWtype(p)}; }).filter(function(x){ return x.s; });
+  if(!list.length) return;
+  if(!confirm('依名稱建議，為 '+list.length+' 張任務指定工種？\n'+list.slice(0,12).map(function(x){ return '・'+x.p.name+' → '+x.s.name; }).join('\n')+(list.length>12?'\n…':''))) return;
+  list.forEach(function(x){ x.p.wtype=x.s.id; });
+  save(); rCats(); rProj();
+  showToast('已指定 '+list.length+' 張任務的工種');
 }
 function editCat(id){
   var c=CATS.find(x=>x.id===id);if(!c)return;
@@ -4536,7 +4752,7 @@ function editCat(id){
         '<div><label class="text-xs text-slate-500 block mb-1">預設天數 <span class="text-slate-600">（開始日→截止日）</span></label><input id="ec-days" type="number" min="1" class="inp" value="'+(c.defaultDays||'')+'" placeholder="留空不帶入"></div>'+
       '</div>'+
       '<div class="mt-3">'+
-        '<label class="text-xs text-slate-500 mb-1 flex items-center">預設階段'+infoTip('建立任務時自動帶入，工時加總即為總預估。有起訖日時，階段日期會平均排在期間內（軟截止）。')+'</label>'+
+        '<label class="text-xs text-slate-500 mb-1 flex items-center">預設階段<span class="text-slate-600 ml-1">（未指定工種時使用）</span>'+infoTip('建立任務時沒選工種、或選的工種還沒有模板時自動帶入，工時加總即為總預估。有起訖日時，階段日期會平均排在期間內（軟截止）。工種與工種模板在分類管理頁的「工種」展開後設定。')+'</label>'+
         '<div id="ec-ph-rows" class="flex flex-col gap-1.5">'+(c.tplPhases||[]).map(function(x){ return ecPhRowHtml(x.name, x.est); }).join('')+'</div>'+
         '<button type="button" class="text-[11px] text-slate-500 hover:text-sky-400 mt-1.5" onclick="ecAddPhRow()">＋ 階段</button>'+
       '</div>'+
@@ -4902,6 +5118,7 @@ function editGrp(gid){
 
 function onQuickTypeChange(){
   var typeId=document.getElementById('pj-type').value;
+  refreshQuickWtype(false);   // 換業務類型時工種清空
   if(!typeId) return;
   var cat=CATS.find(c=>c.id===typeId);
   if(cat){
@@ -4942,11 +5159,13 @@ function onQuickSdateChange(){
     if(labelEl) labelEl.textContent='截止日期';
   }
 }
-/* ---- 業務類型模板的預設階段（c.tplPhases = [{name, est}]）----
+/* ---- 預設階段模板：工種模板優先，否則用業務類型的 c.tplPhases = [{name, est}]（見 phaseTplSrc）----
    有起訖日：階段日期平均排在期間內，最後一段＝截止日，皆為軟截止；沒有日期則只帶名稱。
-   withEst=false 時只帶名稱（例如批量建立時那一行自己指定了總預估）。 */
-function tplPhaseMilestones(cat, sdate, edate, withEst){
-  var ph = (cat && cat.tplPhases) || [];
+   withEst=false 時只帶名稱（例如批量建立時那一行自己指定了總預估）。
+   wt／p 可省略：省略時只看業務類型模板，行為與加入工種前相同。 */
+function tplPhaseMilestones(cat, sdate, edate, withEst, wt, p){
+  var src = phaseTplSrc(cat, wt, p);
+  var ph = src ? src.phases : [];
   if(!ph.length) return [];
   var dates = [];
   if(sdate && edate && edate >= sdate){
@@ -4963,15 +5182,66 @@ function tplPhaseMilestones(cat, sdate, edate, withEst){
     return m;
   });
 }
-function tplPhaseEst(cat){
-  return ((cat && cat.tplPhases) || []).reduce(function(s, x){ return s + (+x.est||0); }, 0);
+function tplPhaseEst(cat, wt, p){
+  var src = phaseTplSrc(cat, wt, p);
+  return (src ? src.phases : []).reduce(function(s, x){ return s + (+x.est||0); }, 0);
 }
+// 套用模板到「還沒有階段」的任務；np.wtype 有指定時先看工種模板
 function applyTplPhases(np, cat, withEst){
-  var ms = tplPhaseMilestones(cat, np.sdate, np.edate, withEst);
-  if(!ms.length) return;
+  var wt = wtypeIn(cat, np.wtype);
+  var ms = tplPhaseMilestones(cat, np.sdate, np.edate, withEst, wt, np);
+  if(!ms.length) return false;
   np.milestones = ms;
-  var te = tplPhaseEst(cat);
+  var te = tplPhaseEst(cat, wt, np);
   if(withEst && te > 0 && !(np.estHrs > 0)) np.estHrs = te;
+  return true;
+}
+// 任務已有階段時的「套用模板」：只補上模板中缺少的階段；已有同名階段只補空白的預估工時，不改日期、勾選與工時紀錄
+function mergeTplIntoProj(p){
+  var cat = catById(p.type), wt = wtypeIn(cat, p.wtype);
+  var src = phaseTplSrc(cat, wt, p); if(!src) return null;
+  var fresh = tplPhaseMilestones(cat, p.sdate, p.edate, true, wt, p);
+  var have = {}; (p.milestones||[]).forEach(function(m){ if(m && m.name) have[normPhase(m.name)] = m; });
+  var added = [], filled = [];
+  fresh.forEach(function(m){
+    var cur = have[normPhase(m.name)];
+    if(!cur){ added.push(m); return; }
+    if(!(+cur.estHrs > 0) && (+m.estHrs > 0)) filled.push({m:cur, est:m.estHrs});
+  });
+  return {src:src, added:added, filled:filled};
+}
+function applyTplToProj(pid){
+  var p = pBy(pid); if(!p) return;
+  if(!(p.milestones||[]).length){
+    if(applyTplPhases(p, catById(p.type), true)){ save(); rProj(); if(CUR_DETAIL===pid) openDetail(pid); showToast('已帶入模板階段'); }
+    return;
+  }
+  var r = mergeTplIntoProj(p); if(!r) return;
+  if(!r.added.length && !r.filled.length){ showToast('目前的階段已涵蓋「'+r.src.label+'」模板', 'amber'); return; }
+  var lines = r.added.map(function(m){ return '＋ '+m.name+((+m.estHrs>0)?' '+formatHrs(m.estHrs):''); })
+    .concat(r.filled.map(function(x){ return '補工時 '+x.m.name+' → '+formatHrs(x.est); }));
+  if(!confirm('套用「'+r.src.label+'」模板到這張任務：\n'+lines.join('\n')+'\n\n既有階段的日期、勾選與工時紀錄不會變動。')) return;
+  p.milestones = (p.milestones||[]).concat(r.added);
+  r.filled.forEach(function(x){ x.m.estHrs = x.est; });
+  save(); rProj(); if(CUR_DETAIL===pid) openDetail(pid);
+  warnMsAfterEdate(p);
+}
+// 快速建立表單：依業務類型顯示工種選單（沒有工種就整個隱藏）
+function refreshQuickWtype(keep){
+  var wrap = document.getElementById('pj-wtype-wrap'), sel = document.getElementById('pj-wtype');
+  if(!wrap || !sel) return;
+  var cat = catById((document.getElementById('pj-type')||{}).value);
+  var cur = keep ? sel.value : '';
+  var has = catWtypes(cat).length > 0;
+  wrap.classList.toggle('hidden', !has);
+  sel.innerHTML = has ? wtypeOptionsHtml(cat, wtypeIn(cat, cur) ? cur : '') : '';
+  onQuickWtypeChange();
+}
+function onQuickWtypeChange(){
+  var tip = document.getElementById('pj-wtype-tip'), sel = document.getElementById('pj-wtype');
+  if(!tip || !sel) return;
+  var cat = catById((document.getElementById('pj-type')||{}).value);
+  tip.innerHTML = infoTip(wtypeTipText(cat, wtypeIn(cat, sel.value)));
 }
 
 function addProj(){
@@ -5005,7 +5275,10 @@ function addProj(){
         upstreamReceived:false,
     deliverySt:'wip'
   };
-  applyTplPhases(np, CATS.find(function(c){ return c.id === np.type; }), true);
+  var npCat = CATS.find(function(c){ return c.id === np.type; });
+  var wtSel = document.getElementById('pj-wtype');
+  if(wtSel && wtypeIn(npCat, wtSel.value)) np.wtype = wtSel.value;
+  applyTplPhases(np, npCat, true);
   PJ.unshift(np);
   save();rProj();rGrp();syncSel();
   document.getElementById('pj-name').value='';
@@ -5030,7 +5303,8 @@ function addProj(){
    階段：業務類型有預設階段就用預設（含工時）；否則沿用舊卡的階段名稱（不含工時、日期）。 */
 function followUpPhaseNames(src){
   var cat = CATS.find(function(c){ return c.id === src.type; });
-  if(cat && cat.tplPhases && cat.tplPhases.length) return {fromTpl:true, names:cat.tplPhases.map(function(x){ return x.name; })};
+  var tpl = phaseTplSrc(cat, wtypeIn(cat, src.wtype), src);   // 先看工種模板，再看類型模板
+  if(tpl) return {fromTpl:true, from:tpl.from, label:tpl.label, names:tpl.phases.map(function(x){ return x.name; })};
   var seen = {}, names = [];
   (src.milestones||[]).forEach(function(m){
     if(m.name && !seen[m.name]){ seen[m.name] = 1; names.push(m.name); }
@@ -5041,9 +5315,9 @@ function openFollowUp(pid){
   var src = pBy(pid); if(!src) return;
   var ph = followUpPhaseNames(src);
   var html = '<div class="flex flex-col gap-3">'
-    + '<div><label class="text-xs text-slate-500 mb-1 flex items-center">新任務名稱'+infoTip('延用類型、群組、計費、幣別、標籤、外包對象與聯絡資訊；工時、收款、金額、日期與備註不帶入。兩張卡會互相連結。')+'</label>'
+    + '<div><label class="text-xs text-slate-500 mb-1 flex items-center">新任務名稱'+infoTip('延用類型、工種、群組、計費、幣別、標籤、外包對象與聯絡資訊；工時、收款、金額、日期與備註不帶入。兩張卡會互相連結。')+'</label>'
     + '<input id="fu-name" class="inp" value="'+esc(src.name)+'" onkeydown="if(event.key===\'Enter\')modalConfirm()"></div>'
-    + (ph.names.length ? '<div class="text-[11px] text-slate-500">帶入階段：'+ph.names.map(esc).join('、')+(ph.fromTpl?'<span class="text-slate-600">（類型預設）</span>':'')+'</div>' : '')
+    + (ph.names.length ? '<div class="text-[11px] text-slate-500">帶入階段：'+ph.names.map(esc).join('、')+(ph.fromTpl?'<span class="text-slate-600">（'+(ph.from==='wtype'?'工種「'+esc(ph.label)+'」模板':'類型預設')+'）</span>':'')+'</div>' : '')
     + '</div>';
   openModal('開後續任務', html, function(){
     var name = document.getElementById('fu-name').value.trim();
@@ -5059,6 +5333,7 @@ function openFollowUp(pid){
       vendorPaid:false, upstreamReceived:false, deliverySt:'wip',
       prevId: src.id
     };
+    if(wtypeIn(cat, src.wtype)) np.wtype = src.wtype;   // 沿用工種
     if(isRecurring(src)){ np.recurring = true; if(+src.reserveWk > 0) np.reserveWk = src.reserveWk; }
     if(ph.fromTpl) applyTplPhases(np, cat, true);
     else if(ph.names.length) np.milestones = ph.names.map(function(n){ return {name:n, date:'', done:false, hard:false}; });
@@ -5110,7 +5385,7 @@ function batchPreview(){
   var pr = parseBatchLines(document.getElementById('bc-text').value);
   if(!pr.rows.length){ el.textContent = ''; return; }
   var cat = CATS.find(function(c){ return c.id === (document.getElementById('bc-type')||{}).value; });
-  var te = tplPhaseEst(cat);
+  var te = tplPhaseEst(cat, wtypeIn(cat, (document.getElementById('bc-wtype')||{}).value), {bill:cat && cat.tplBill});
   var tot = pr.rows.reduce(function(s, r){ return s + (r.est > 0 ? r.est : te); }, 0);
   el.innerHTML = '<span class="text-slate-400">'+pr.rows.length+' 張</span>'
     + (tot > 0 ? ' · 共 '+formatHrs(tot) : '')
@@ -5120,6 +5395,15 @@ function batchTypeChange(){
   var cat = CATS.find(function(c){ return c.id === document.getElementById('bc-type').value; });
   var g = document.getElementById('bc-grp');
   if(g && cat && cat.tplGrp) g.value = cat.tplGrp;
+  // 工種：換類型時清空；類型沒有工種就隱藏
+  var ww = document.getElementById('bc-wtype-wrap'), ws = document.getElementById('bc-wtype');
+  if(ww && ws){ var has = catWtypes(cat).length > 0; ww.classList.toggle('hidden', !has); ws.innerHTML = has ? wtypeOptionsHtml(cat, '') : ''; }
+  batchWtypeChange();
+}
+function batchWtypeChange(){
+  var cat = catById((document.getElementById('bc-type')||{}).value);
+  var tip = document.getElementById('bc-wtype-tip');
+  if(tip) tip.innerHTML = infoTip(wtypeTipText(cat, wtypeIn(cat, (document.getElementById('bc-wtype')||{}).value)));
   batchPreview();
 }
 function openBatchCreate(){
@@ -5133,9 +5417,10 @@ function openBatchCreate(){
     + '<div class="grid grid-cols-2 gap-3">'
     +   '<div><label class="text-xs text-slate-500 block mb-1">類型</label><select id="bc-type" class="inp" onchange="batchTypeChange()">'+typeOpts+'</select></div>'
     +   '<div data-mod="grp"><label class="text-xs text-slate-500 block mb-1">群組</label><select id="bc-grp" class="inp">'+grpOpts+'</select></div>'
+    +   '<div id="bc-wtype-wrap" class="hidden"><label class="text-xs text-slate-500 mb-1 flex items-center">工種<span id="bc-wtype-tip"></span></label><select id="bc-wtype" class="inp" onchange="batchWtypeChange()"></select></div>'
     + '</div>'
     + '<div><div class="flex items-center justify-between gap-2 mb-1">'
-    +   '<label class="text-xs text-slate-500 flex items-center">任務清單'+infoTip('可用逗號或 Tab 分隔，能直接從試算表貼上。類型的預設階段、計費與幣別會一併帶入；有填工時的那一行，階段只帶名稱。')+'</label>'
+    +   '<label class="text-xs text-slate-500 flex items-center">任務清單'+infoTip('可用逗號或 Tab 分隔，能直接從試算表貼上。工種（或類型）的預設階段、計費與幣別會一併帶入；有填工時的那一行，階段只帶名稱。')+'</label>'
     +   '<span class="text-[10px] text-slate-600">每行一張：<span class="text-slate-400">名稱</span>, 工時, 截止日, 金額（只有名稱必填）</span>'
     + '</div>'
     + '<textarea id="bc-text" class="inp w-full text-xs font-mono" rows="8" oninput="batchPreview()" placeholder="任務名稱 A, 16h, 11/20, 5000&#10;任務名稱 B, 8h, 11/28&#10;任務名稱 C"></textarea>'
@@ -5147,6 +5432,8 @@ function openBatchCreate(){
     var typeId = document.getElementById('bc-type').value;
     var gid = document.getElementById('bc-grp').value || '';
     var cat = CATS.find(function(c){ return c.id === typeId; }) || {};
+    var bcW = (document.getElementById('bc-wtype')||{}).value || '';
+    if(!wtypeIn(cat, bcW)) bcW = '';
     var made = pr.rows.map(function(r){
       var np = {
         id:nextNumId(), name:r.name, gid:gid, bill:cat.tplBill||'piece', type:typeId,
@@ -5157,6 +5444,7 @@ function openBatchCreate(){
         vendorPaid:false, upstreamReceived:false, deliverySt:'wip'
       };
       if(r.est > 0) np.estHrs = r.est;
+      if(bcW) np.wtype = bcW;
       applyTplPhases(np, cat, !(r.est > 0));
       return np;
     });
@@ -5202,6 +5490,19 @@ function openProgressModal(id) {
   }, '儲存進度');
 }
 
+function epTypeChange(){
+  var cat=catById(document.getElementById('ep-type').value);
+  var wrap=document.getElementById('ep-wtype-wrap'), sel=document.getElementById('ep-wtype');
+  if(!wrap||!sel) return;
+  wrap.classList.toggle('hidden', !catWtypes(cat).length);
+  sel.innerHTML=wtypeOptionsHtml(cat, '');   // 換業務類型時工種清空
+  epWtypeChange();
+}
+function epWtypeChange(){
+  var cat=catById(document.getElementById('ep-type').value);
+  var tip=document.getElementById('ep-wtype-tip'), sel=document.getElementById('ep-wtype');
+  if(tip&&sel) tip.innerHTML=infoTip(wtypeTipText(cat, wtypeIn(cat, sel.value)));
+}
 function editProj(id) {
   var p=PJ.find(x=>x.id===id);if(!p)return;
   var isHourly = p.bill === 'hourly';
@@ -5215,7 +5516,12 @@ function editProj(id) {
     <div><label class="text-xs font-semibold text-slate-500 block mb-1">任務名稱</label><input id="ep-name" class="inp" value="${esc(p.name)}"></div>
     <div class="grid grid-cols-2 gap-3">
       <div data-mod="grp"><label class="text-xs font-semibold text-slate-500 block mb-1">所屬專案</label><select id="ep-grp" class="inp">${grpOpts}</select></div>
-      <div><label class="text-xs font-semibold text-slate-500 block mb-1">業務類型</label><select id="ep-type" class="inp">${catOpts}</select></div>
+      <div><label class="text-xs font-semibold text-slate-500 block mb-1">業務類型</label><select id="ep-type" class="inp" onchange="epTypeChange()">${catOpts}</select></div>
+    </div>
+    <div id="ep-wtype-wrap" class="${catWtypes(catById(p.type)).length?'':'hidden'}">
+      <label class="text-xs font-semibold text-slate-500 mb-1 flex items-center">工種<span id="ep-wtype-tip">${infoTip(wtypeTipText(catById(p.type), projWtype(p)))}</span></label>
+      <select id="ep-wtype" class="inp" onchange="epWtypeChange()">${wtypeOptionsHtml(catById(p.type), projWtype(p)?p.wtype:'')}</select>
+      <p class="text-[10px] text-slate-600 mt-1">${(p.milestones||[]).length?'這張任務已有階段，換工種不會覆蓋；要補上模板階段，請在詳情面板按「套用模板」。':'任務還沒有階段：選了工種，儲存時會帶入該工種的階段模板。'}</p>
     </div>
     
     <div class="grid grid-cols-2 gap-3">
@@ -5265,8 +5571,11 @@ function editProj(id) {
   
   openModal('編輯任務',html,function(){
     var n=document.getElementById('ep-name').value.trim();if(!n)return;
+    var oldW=p.wtype||'';
     p.name=n;p.gid=document.getElementById('ep-grp').value||'';
     p.type=document.getElementById('ep-type').value;
+    var newW=document.getElementById('ep-wtype').value||'';
+    if(wtypeIn(catById(p.type), newW)) p.wtype=newW; else delete p.wtype;   // 換了業務類型時，表單已把工種清空
     p.nonBillable=!!document.getElementById('ep-nb').checked;
     p.bill=document.getElementById('ep-bill').value;
     p.budget=+document.getElementById('ep-budget').value||0;p.budgetCur=document.getElementById('ep-budgetCur').value||'TWD';
@@ -5300,6 +5609,8 @@ function editProj(id) {
 
     p.sdate=document.getElementById('ep-sdate').value;p.edate=document.getElementById('ep-edate').value;
     if(TAGS.length)p.tags=getCheckedTags('ep');
+    // 新選了工種且任務還沒有階段：自動帶入模板（已有階段不覆蓋）
+    if(p.wtype && p.wtype!==oldW && !(p.milestones||[]).length) applyTplPhases(p, catById(p.type), true);
     save();rProj();rGrp();syncSel();
     warnMsAfterEdate(p);
   },'儲存');
@@ -5344,6 +5655,8 @@ function dupProjFromForm(srcId){
     vendorCostCur:execMode!=='self'?(g('ep-vcur').value||'TWD'):'TWD',
     vendorPaid:false, upstreamReceived:false, deliverySt:'wip'
   };
+  var dupW=(g('ep-wtype')||{}).value||'';
+  if(wtypeIn(catById(np.type), dupW)) np.wtype=dupW;   // 沿用表單上的工種
   if(+src.estHrs>0) np.estHrs=src.estHrs;
   if(src.recurring!==undefined) np.recurring=src.recurring;
   if(+src.reserveWk>0) np.reserveWk=src.reserveWk;
@@ -5485,6 +5798,15 @@ function openDetail(id){
 
       <div class="detail-attributes bg-slate-800/20 border border-slate-700/50 rounded-lg p-3.5 mb-6">
         <div class="grid grid-cols-[60px_1fr] gap-y-2.5 text-xs items-center px-1">
+          ${(function(){
+            // 工種：業務類型底下有工種（或這張卡已指定）才顯示
+            var wc=catById(p.type), wt=projWtype(p);
+            if(!catWtypes(wc).length && !wt) return '';
+            return `<div class="text-slate-500 flex items-center">工種${infoTip(wtypeTipText(wc, wt))}</div>
+          <div class="-ml-1.5 flex items-center gap-2 flex-wrap">
+            <select class="detail-wtype bg-transparent outline-none hover:bg-slate-800/60 border border-transparent hover:border-slate-700 rounded px-1.5 py-0.5 cursor-pointer transition-colors text-slate-300 w-auto" aria-label="工種" onchange="updateProjField(${id}, 'wtype', this.value)">${wtypeOptionsHtml(wc, wt?wt.id:'')}</select>
+          </div>`;
+          })()}
           <div class="text-slate-500" data-mod="grp">專案群組</div>
           <div class="-ml-1.5" data-mod="grp">
             <select class="bg-transparent outline-none hover:bg-slate-800/60 border border-transparent hover:border-slate-700 rounded px-1.5 py-0.5 cursor-pointer transition-colors text-slate-300 w-auto" onchange="updateProjField(${id}, 'gid', this.value)">${grpOpts}</select>
@@ -5658,6 +5980,12 @@ function openDetail(id){
           <h3 class="font-bold text-white text-sm flex items-center">階段截止日${infoTip('階段名只能從正式名單選，其餘一律歸「'+MISC_PHASE+'」；細節寫在後面的附註，附註不進統計。名單可在 ⚙ 設定 → 正式階段名單增修。')}</h3>
           <div class="flex items-center gap-1">
           <button type="button" onclick="openPhaseManager()" class="text-[11px] text-slate-500 hover:text-violet-300 px-1.5 py-0.5 rounded hover:bg-slate-800/60 transition-colors" title="整理所有用過的階段名（改名／合併／隱藏，不刪工時）">🏷️ 管理</button>
+          ${(function(){
+            // 指定了工種且有可用模板時，提供「套用模板」（已有階段時只補缺少的，不自動覆蓋）
+            var wt=projWtype(p); if(!wt) return '';
+            var src=phaseTplSrc(catById(p.type), wt, p); if(!src) return '';
+            return '<button type="button" onclick="applyTplToProj('+id+')" class="detail-apply-tpl text-[11px] text-slate-500 hover:text-sky-300 px-1.5 py-0.5 rounded hover:bg-slate-800/60 transition-colors" title="'+esc('依「'+src.label+'」模板補上缺少的階段：'+tplPhaseText(src.phases))+'">套用模板</button>';
+          })()}
           ${(function(){
             var msSum=(p.milestones||[]).reduce(function(s,m){return s+(+m.estHrs||0);},0);
             if(msSum<=0) return '';
