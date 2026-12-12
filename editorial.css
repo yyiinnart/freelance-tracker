@@ -560,9 +560,49 @@ body:has(:is(#v-proj,.editorial-page):not(.hidden)) #detail-panel .detail-ms-row
 #v-tag .tag-sel-hit input{width:16px;height:16px;margin:0;accent-color:var(--ed-accent);cursor:pointer}
 #v-tag .tag-sel-hit input:focus-visible{outline:2px solid var(--ed-accent);outline-offset:2px}
 #v-tag tbody tr.is-selected>td{background:color-mix(in srgb,var(--ed-accent) 9%,transparent)}
-#v-tag .tag-sel-bar{position:sticky;top:8px;z-index:5;display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;margin:0 0 10px;padding:8px 10px 8px 14px;background:var(--ed-surface);border:1px solid var(--ed-rule);border-radius:8px}
+#v-tag .tag-sel-bar{position:sticky;top:8px;z-index:5;display:flex;flex-wrap:wrap;align-items:center;gap:6px 0;margin:0 0 10px;padding:6px 8px 6px 14px;background:var(--ed-surface);border:1px solid var(--ed-rule);border-radius:8px}
 #v-tag .tag-sel-bar.hidden{display:none}
-#v-tag .tag-sel-count{margin-right:auto;font-size:12px;color:var(--ed-text);font-variant-numeric:tabular-nums}
+/* 多選工具列：左側「已選 N 張 ×」，右側以細線分成「修改內容」與「歸屬／排程」兩組，按鈕為圖示＋短標籤 */
+#v-tag .tag-sel-lead{display:flex;align-items:center;gap:2px;margin-right:auto;padding-right:12px}
+#v-tag .tag-sel-count{font-size:12px;font-weight:600;color:var(--ed-text);font-variant-numeric:tabular-nums}
+#v-tag .tag-sel-x{display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;border:0;border-radius:6px;background:transparent;color:var(--ed-muted);cursor:pointer}
+#v-tag .tag-sel-grp{display:flex;align-items:center;gap:2px;padding:0 6px;border-left:1px solid var(--ed-rule)}
+#v-tag .tag-sel-grp:last-child{padding-right:0}
+html[data-mod-off~="grp"][data-mod-off~="cal"] #v-tag .tag-sel-grp-plan{display:none}
+#v-tag .tag-sel-act{display:inline-flex;align-items:center;gap:6px;height:30px;padding:0 10px;border:0;border-radius:6px;background:transparent;color:var(--ed-text);font-size:12px;font-weight:500;white-space:nowrap;cursor:pointer}
+#v-tag .tag-sel-act svg{color:var(--ed-muted);flex:none}
+#v-tag .tag-sel-act:hover,#v-tag .tag-sel-x:hover{background:var(--ed-hover);color:var(--ed-text)}
+#v-tag .tag-sel-act:hover svg{color:var(--ed-accent)}
+#v-tag .tag-sel-act:focus-visible,#v-tag .tag-sel-x:focus-visible{outline:2px solid var(--ed-accent);outline-offset:1px}
+@media (max-width:640px){
+  #v-tag .tag-sel-lead{flex-basis:100%;padding-right:0}
+  #v-tag .tag-sel-grp{padding:0 4px 0 0;border-left:0}
+  #v-tag .tag-sel-grp+.tag-sel-grp{padding-left:6px;border-left:1px solid var(--ed-rule)}
+  #v-tag .tag-sel-act{padding:0 8px}
+}
+/* 批次標籤／批次編輯對話框 */
+#modal .bk-tags{display:flex;flex-direction:column;border:1px solid var(--ed-rule);border-radius:8px;max-height:46vh;overflow-y:auto}
+#modal .bk-tag{display:flex;align-items:center;gap:10px;width:100%;min-height:36px;padding:6px 10px;border:0;border-bottom:1px solid var(--ed-rule);background:transparent;color:var(--ed-text);font-size:13px;text-align:left;cursor:pointer}
+#modal .bk-tag:last-child{border-bottom:0}
+#modal .bk-tag:hover{background:var(--ed-hover)}
+#modal .bk-tag:focus-visible{outline:2px solid var(--ed-accent);outline-offset:-2px}
+#modal .bk-box{display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px;flex:none;border:1.5px solid var(--ed-muted);border-radius:3px;color:var(--ed-ink)}
+#modal .bk-tag[aria-checked="true"] .bk-box,#modal .bk-tag[aria-checked="mixed"] .bk-box{background:var(--ed-accent);border-color:var(--ed-accent)}
+#modal .bk-dot{width:8px;height:8px;flex:none;border-radius:50%}
+#modal .bk-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#modal .bk-cnt{font-size:11px;color:var(--ed-muted);font-variant-numeric:tabular-nums;white-space:nowrap}
+#modal .bk-tag.is-add .bk-cnt{color:var(--ed-good)}
+#modal .bk-tag.is-rem .bk-cnt{color:var(--ed-bad)}
+#modal .bk-fields{display:flex;flex-direction:column;border-top:1px solid var(--ed-rule)}
+#modal .bk-field{display:grid;grid-template-columns:88px 1fr;align-items:center;gap:4px 12px;padding:8px 0;border-bottom:1px solid var(--ed-rule)}
+#modal .bk-field>label{font-size:12px;color:var(--ed-muted)}
+#modal .bk-field.is-dirty>label{color:var(--ed-accent);font-weight:600}
+#modal .bk-field .bk-note{grid-column:2;font-size:11px;color:var(--ed-muted)}
+#modal .bk-preview{min-height:18px;font-size:12px;color:var(--ed-muted);line-height:1.6}
+#modal .bk-preview strong{color:var(--ed-text);font-weight:600}
+#ft-toast.has-act{pointer-events:auto;display:flex;align-items:center;gap:14px}
+#ft-toast .toast-act{padding:2px 8px;border:1px solid currentColor;border-radius:6px;background:transparent;color:inherit;font-size:12px;cursor:pointer}
+#ft-toast .toast-act:focus-visible{outline:2px solid var(--ed-accent);outline-offset:2px}
 #v-tag .tag-batch-list{margin:0 0 14px;border-top:1px solid var(--ed-rule)}
 #v-tag .tag-batch-list.hidden{display:none}
 #v-tag .tag-batch-row{display:flex;flex-wrap:wrap;align-items:center;gap:4px 14px;padding:8px 4px;border-bottom:1px solid var(--ed-rule);font-size:12px;color:var(--ed-muted);font-variant-numeric:tabular-nums}

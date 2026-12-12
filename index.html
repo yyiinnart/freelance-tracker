@@ -603,7 +603,7 @@ html[data-mod-off~="batch"] [data-mod="batch"]{display:none !important;}
 }
 </style>
 <link rel="stylesheet" href="theme-tokens.css?v=20261030-03">
-<link id="editorial-styles" rel="stylesheet" href="editorial.css?v=20261213-04">
+<link id="editorial-styles" rel="stylesheet" href="editorial.css?v=20261213-05">
 <script src="editorial.js?v=20261030-03" defer></script>
 <link rel="stylesheet" href="appearance-controls.css?v=20261105-01">
 <link rel="stylesheet" href="navy-glass.css?v=20261030-03">
@@ -1155,7 +1155,7 @@ html[data-mod-off~="batch"] [data-mod="batch"]{display:none !important;}
   </div>
 
   <div id="v-tag" class="hidden editorial-page">
-    <div class="hint-bar">以表格或圖牆列出所有任務，支援多條件同時篩選。<strong>期間</strong>可選整年或單一季度（依工時紀錄與任務起訖日期判斷）；<strong>狀態</strong>的「未開始」指還沒記過工時的進行中任務；<strong>業務類型</strong>與<strong>標籤</strong>皆可多選；<strong>關鍵字</strong>比對任務名稱。點擊任務名稱可開啟詳情面板。表格檢視可勾選多張任務，<strong>移動到群組</strong>或<strong>批次倒排</strong>：設定一批任務共用的承諾日並排好製作順序，系統依各張的剩餘工時、每日容量與休假，從承諾日往回算出每張的內部目標日（批次倒排需要排程日曆；圖牆檢視不支援多選；任務一覽屬於標籤模組，關閉標籤模組時批次功能也無法使用）。</div>
+    <div class="hint-bar">以表格或圖牆列出所有任務，支援多條件同時篩選。<strong>期間</strong>可選整年或單一季度（依工時紀錄與任務起訖日期判斷）；<strong>狀態</strong>的「未開始」指還沒記過工時的進行中任務；<strong>業務類型</strong>與<strong>標籤</strong>皆可多選；<strong>關鍵字</strong>比對任務名稱。點擊任務名稱可開啟詳情面板。表格檢視可勾選多張任務，用<strong>標籤</strong>一次加上或移除標籤、用<strong>編輯欄位</strong>統一修改狀態／業務類型／工種／時薪／起訖日（套用後可從提示訊息復原一次），或<strong>移到群組</strong>、<strong>批次倒排</strong>。批次倒排是設定一批任務共用的承諾日並排好製作順序，系統依各張的剩餘工時、每日容量與休假，從承諾日往回算出每張的內部目標日（批次倒排需要排程日曆；圖牆檢視不支援多選；任務一覽屬於標籤模組，關閉標籤模組時批次功能也無法使用）。</div>
     <div class="flex items-center justify-between gap-3 mb-4">
       <h3 class="text-sm font-semibold text-slate-300">篩選任務</h3>
       <div id="tag-view-toggle" class="tk-vtoggle" role="group" aria-label="顯示方式" data-mod="thumb">
@@ -1196,10 +1196,18 @@ html[data-mod-off~="batch"] [data-mod="batch"]{display:none !important;}
     
     <div id="tag-batch-list" class="tag-batch-list hidden" data-mod="cal"></div>
     <div id="tag-sel-bar" class="tag-sel-bar hidden" role="region" aria-label="已選任務的操作">
-      <span id="tag-sel-count" class="tag-sel-count" aria-live="polite">已選 0 張</span>
-      <button type="button" class="btn btn-sm" data-mod="grp" onclick="tagMoveToGrp()">移動到群組</button>
-      <button type="button" class="btn btn-sm" data-mod="cal" onclick="tagBatchFromSel()">批次倒排</button>
-      <button type="button" class="btn btn-sm" onclick="tagSelClear()">取消選取</button>
+      <div class="tag-sel-lead">
+        <span id="tag-sel-count" class="tag-sel-count" aria-live="polite">已選 0 張</span>
+        <button type="button" class="tag-sel-x" onclick="tagSelClear()" aria-label="取消選取" title="取消選取"><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M4.5 4.5l7 7M11.5 4.5l-7 7"/></svg></button>
+      </div>
+      <div class="tag-sel-grp" role="group" aria-label="修改內容">
+        <button type="button" class="tag-sel-act" onclick="tagBulkTags()"><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 8.4V3a.5.5 0 0 1 .5-.5h5.4l5.1 5.1a1 1 0 0 1 0 1.4l-4.1 4.1a1 1 0 0 1-1.4 0z"/><circle cx="5.6" cy="5.6" r="1"/></svg>標籤</button>
+        <button type="button" class="tag-sel-act" onclick="tagBulkEdit()"><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.6 2.6l2.8 2.8-7.9 7.9H2.7v-2.8z"/><path d="M9 4.2L11.8 7"/></svg>編輯欄位</button>
+      </div>
+      <div class="tag-sel-grp tag-sel-grp-plan" role="group" aria-label="歸屬與排程">
+        <button type="button" class="tag-sel-act" data-mod="grp" onclick="tagMoveToGrp()"><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 4.5a1 1 0 0 1 1-1h3.2l1.5 1.6H13a1 1 0 0 1 1 1v5.4a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1z"/><path d="M7 9h4M9.5 7.5L11 9l-1.5 1.5"/></svg>移到群組</button>
+        <button type="button" class="tag-sel-act" data-mod="cal" onclick="tagBatchFromSel()"><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="3.5" width="11" height="10" rx="1.5"/><path d="M2.5 6.5h11M5.5 2v3M10.5 2v3M10.5 10h-4M8 8.5L6.5 10 8 11.5"/></svg>批次倒排</button>
+      </div>
     </div>
     <div class="tbl-wrap" id="tag-tbl-wrap"><div class="overflow-x-auto">
       <table>
@@ -2437,6 +2445,21 @@ function showToast(msg, color){
   el.classList.add('show');
   if(_toastTimer) clearTimeout(_toastTimer);
   _toastTimer=setTimeout(function(){ el.classList.remove('show'); }, 2200);
+}
+// 帶一個動作按鈕的提示（例如批次修改後的「復原」），停留較久；按下後立即收起
+function showToastAct(msg, label, fn, color){
+  showToast(msg, color);
+  var el=document.getElementById('ft-toast');
+  if(!el) return;
+  var b=document.createElement('button');
+  b.type='button'; b.className='toast-act'; b.textContent=label;
+  b.onclick=function(){ el.classList.remove('show','has-act'); if(_toastTimer) clearTimeout(_toastTimer); fn(); };
+  el.appendChild(b); el.classList.add('has-act');
+  if(_toastTimer) clearTimeout(_toastTimer);
+  _toastTimer=setTimeout(function(){
+    el.classList.remove('show');
+    setTimeout(function(){ if(!el.classList.contains('show')) el.classList.remove('has-act'); }, 250);
+  }, 7000);
 }
 
 function autoSortTasks(){
@@ -8183,7 +8206,7 @@ function _applyTagFilter(){
 /* ============================================================
    任務一覽多選（表格檢視）→ 移動到群組／批次倒排與批次紀錄（設計文件第 2 節「批次倒排」）
    ・勾選只存在記憶體；篩選改變時只保留仍在結果裡的任務。
-   ・移動到群組需要群組模組；批次倒排需要排程日曆（cal）模組。兩者都關閉時不顯示勾選欄。
+   ・移動到群組需要群組模組；批次倒排需要排程日曆（cal）模組；批次標籤／批次編輯一律可用（兩者都關閉時仍顯示勾選欄）。
    ・批次紀錄存在每張任務：p.batch = {id, name, due, order}；批次清單由相同 id 推導，不新增資料區塊。
    ・倒排：依各張的剩餘工時、每日容量（扣常態任務保留）與休假，從承諾日往回排，算出每張的開工日與內部目標日；
      目標日寫進該張最後一個未完成階段（軟截止），前面未完成、未釘選的階段在開工日～目標日之間依工時比例重排。
@@ -8192,7 +8215,7 @@ function _applyTagFilter(){
 var TAG_SEL = {};       // {pid字串: true}
 var TAG_VISIBLE = [];   // 目前篩選結果的 id（字串）
 function _pByKey(k){ return PJ.find(function(p){ return String(p.id) === String(k); }); }
-function tagSelOn(){ return modOn('grp') || modOn('cal'); }
+function tagSelOn(){ return true; }   // 批次標籤／批次編輯不依賴其他模組；任務一覽本身屬於標籤模組
 function tagSelIds(){ return Object.keys(TAG_SEL).filter(function(k){ return TAG_SEL[k] && _pByKey(k); }); }
 function tagSelToggle(k, on){ if(on) TAG_SEL[String(k)] = true; else delete TAG_SEL[String(k)]; tagSelSync(); }
 function tagSelAll(on){
@@ -8217,6 +8240,222 @@ function tagSelSync(){
   document.querySelectorAll('#tag-proj-body tr[data-pid]').forEach(function(tr){ tr.classList.toggle('is-selected', !!TAG_SEL[tr.dataset.pid]); });
 }
 function tagSelProjs(){ return tagSelIds().map(_pByKey).filter(Boolean); }
+
+/* ---- 批次標籤／批次編輯 ----
+   ・只改任務本身的欄位，不新增資料結構或鍵值；勾選在套用後保留，方便接著做下一個批次動作。
+   ・套用前對相關欄位做快照，提示訊息附「復原」可還原一次（只在記憶體，重新整理後消失）。
+   ・狀態與時薪的改動走既有的 setProjectStatus／recalcProjectMoney，與單張編輯的結果一致。 */
+var BULK_KEYS = ['tags','st','completedAt','hasCompleted','statusHistory','type','wtype','hrate','earned','sdate','edate'];
+var BK_PS = [];
+function bulkSnap(ps){
+  return ps.map(function(p){
+    var has = {};
+    BULK_KEYS.forEach(function(k){
+      if(Object.prototype.hasOwnProperty.call(p, k)) has[k] = p[k] === undefined ? undefined : JSON.parse(JSON.stringify(p[k]));
+    });
+    return {id:p.id, has:has};
+  });
+}
+function bulkDone(snap, msg){
+  save(); syncSel(); rerenderActive();
+  showToastAct(msg, '復原', function(){
+    snap.forEach(function(s){
+      var p = pBy(s.id); if(!p) return;
+      BULK_KEYS.forEach(function(k){ if(k in s.has) p[k] = s.has[k]; else delete p[k]; });
+    });
+    save(); syncSel(); rerenderActive();
+    showToast('已復原剛才的批次修改');
+  });
+}
+var BK_ICO_CHECK = '<svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 8.5l3 3 6-7"/></svg>';
+var BK_ICO_DASH = '<svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M4 8h8"/></svg>';
+
+// 批次標籤：每個標籤三態（全部有／部分有／都沒有），點擊在「不變更 → 加到全部 → 從全部移除」間切換
+function tagBulkTags(){
+  var ps = tagSelProjs(); if(!ps.length) return;
+  if(!TAGS.length){ showToast('還沒有任何標籤，請先到「分類管理」新增', 'amber'); return; }
+  BK_PS = ps;
+  var rows = TAGS.map(function(t){
+    var c = ps.filter(function(p){ return (p.tags||[]).indexOf(t.id) !== -1; }).length;
+    return '<button type="button" class="bk-tag" role="checkbox" data-tid="'+esc(t.id)+'" data-cnt="'+c+'" data-act="" onclick="bkTagCycle(this)">'
+      + '<span class="bk-box" aria-hidden="true"></span><span class="bk-dot" style="background:'+(BC[t.color]||BC.gray).text+'"></span>'
+      + '<span class="bk-name">'+esc(t.name)+'</span><span class="bk-cnt"></span></button>';
+  }).join('');
+  var html = '<div class="flex flex-col gap-3 text-sm">'
+    + '<div class="text-xs text-slate-400">點標籤切換：加到全部 → 從全部移除 → 不變更。沒動過的標籤維持各張原狀。</div>'
+    + '<div class="bk-tags" role="group" aria-label="標籤">'+rows+'</div>'
+    + '<div id="bk-preview" class="bk-preview" aria-live="polite"></div></div>';
+  openModal('批次標籤（'+ps.length+' 張）', html, function(){
+    var plan = bkTagPlan();
+    if(!plan.hit.length){ showToast('沒有要變更的標籤'); return; }
+    var snap = bulkSnap(plan.hit);
+    plan.hit.forEach(function(p){
+      var cur = (p.tags||[]).filter(function(id){ return plan.rem.indexOf(id) === -1; });
+      plan.add.forEach(function(id){ if(cur.indexOf(id) === -1) cur.push(id); });
+      p.tags = cur;
+    });
+    bulkDone(snap, '已更新 '+plan.hit.length+' 張任務的標籤');
+  }, '套用');
+  document.querySelectorAll('#modal .bk-tag').forEach(bkTagPaint);
+  bkTagPreview();
+}
+function bkTagPaint(el){
+  var n = BK_PS.length, c = +el.dataset.cnt, act = el.dataset.act, box = el.querySelector('.bk-box'), cnt = el.querySelector('.bk-cnt');
+  var state = act === 'add' ? 'true' : act === 'rem' ? 'false' : (c === n ? 'true' : c === 0 ? 'false' : 'mixed');
+  el.setAttribute('aria-checked', state);
+  box.innerHTML = state === 'true' ? BK_ICO_CHECK : state === 'mixed' ? BK_ICO_DASH : '';
+  el.classList.toggle('is-add', act === 'add');
+  el.classList.toggle('is-rem', act === 'rem');
+  cnt.textContent = act === 'add' ? '加到 '+(n-c)+' 張' : act === 'rem' ? '從 '+c+' 張移除' : (c ? c+'／'+n+' 張' : '');
+}
+function bkTagCycle(el){
+  var n = BK_PS.length, c = +el.dataset.cnt, order = ['', 'add', 'rem'], i = order.indexOf(el.dataset.act);
+  for(var k = 0; k < 3; k++){
+    i = (i + 1) % 3;
+    if(order[i] === 'add' && c === n) continue;   // 已經全部都有，跳過「加到全部」
+    if(order[i] === 'rem' && c === 0) continue;   // 都沒有，跳過「從全部移除」
+    break;
+  }
+  el.dataset.act = order[i];
+  bkTagPaint(el); bkTagPreview();
+}
+function bkTagPlan(){
+  var add = [], rem = [];
+  document.querySelectorAll('#modal .bk-tag').forEach(function(el){
+    if(el.dataset.act === 'add') add.push(el.dataset.tid);
+    else if(el.dataset.act === 'rem') rem.push(el.dataset.tid);
+  });
+  var hit = BK_PS.filter(function(p){
+    var t = p.tags || [];
+    return add.some(function(id){ return t.indexOf(id) === -1; }) || rem.some(function(id){ return t.indexOf(id) !== -1; });
+  });
+  return {add:add, rem:rem, hit:hit};
+}
+function bkTagPreview(){
+  var el = document.getElementById('bk-preview'); if(!el) return;
+  var plan = bkTagPlan(), nm = function(id){ var t = tagBy(id); return t ? '「'+esc(t.name)+'」' : ''; };
+  if(!plan.hit.length){ el.textContent = '尚未變更任何標籤。'; return; }
+  var parts = [];
+  if(plan.add.length) parts.push('加上'+plan.add.map(nm).join(''));
+  if(plan.rem.length) parts.push('移除'+plan.rem.map(nm).join(''));
+  el.innerHTML = '將修改 <strong>'+plan.hit.length+' 張</strong>：'+parts.join('；');
+}
+
+// 批次編輯：狀態、業務類型、工種、時薪（僅計時制）、起訖日；每欄預設「不變更」
+var BK_ST = {active:'進行中', done:'已完成', paused:'暫停'};
+function bkUniform(f){
+  var v = f(BK_PS[0]);
+  return BK_PS.every(function(p){ return f(p) === v; }) ? v : null;   // null＝多個值
+}
+function bkHrateOk(p){ return p.bill === 'hourly' && !p.nonBillable; }
+function tagBulkEdit(){
+  var ps = tagSelProjs(); if(!ps.length) return;
+  BK_PS = ps;
+  var cur = function(v, label){ return '不變更（目前：'+(v === null ? '多個值' : esc(label(v)) || '未設定')+'）'; };
+  var stNow = bkUniform(function(p){ return p.st || 'active'; });
+  var tyNow = bkUniform(function(p){ return p.type || ''; });
+  var hrN = ps.filter(bkHrateOk).length;
+  var hrNow = bkUniform(function(p){ return bkHrateOk(p) ? (p.hrate || 0) : -1; });
+  var sdNow = bkUniform(function(p){ return p.sdate || ''; }), edNow = bkUniform(function(p){ return p.edate || ''; });
+  var dateNote = function(v){ return '留空＝不變更（目前：'+(v === null ? '多個值' : v || '未設定')+'）'; };
+  var field = function(id, label, ctrl, note){
+    return '<div class="bk-field" data-bk="'+id+'"><label for="'+id+'">'+label+'</label>'+ctrl+(note ? '<div class="bk-note" id="'+id+'-note">'+note+'</div>' : '')+'</div>';
+  };
+  var html = '<div class="flex flex-col gap-3 text-sm">'
+    + '<div class="bk-fields">'
+    + field('bk-st', '狀態', '<select id="bk-st" class="inp w-full" onchange="bkEditPreview()"><option value="">'+cur(stNow, function(v){ return BK_ST[v] || v; })+'</option>'
+        + Object.keys(BK_ST).map(function(k){ return '<option value="'+k+'">'+BK_ST[k]+'</option>'; }).join('')+'</select>')
+    + field('bk-type', '業務類型', '<select id="bk-type" class="inp w-full" onchange="bkWtypeOpts();bkEditPreview()"><option value="">'+cur(tyNow, function(v){ return (catById(v)||{}).name || ''; })+'</option>'
+        + CATS.map(function(c){ return '<option value="'+esc(c.id)+'">'+esc(c.name)+'</option>'; }).join('')+'</select>')
+    + field('bk-wtype', '工種', '<select id="bk-wtype" class="inp w-full" onchange="bkEditPreview()"></select>', ' ')
+    + field('bk-hrate', '約定時薪', '<input id="bk-hrate" type="number" min="0" class="inp w-full" placeholder="'+(hrN ? cur(hrNow === -1 ? null : hrNow, String) : '所選任務沒有計時制')+'"'+(hrN ? '' : ' disabled')+' oninput="bkEditPreview()">',
+        hrN ? '只套用到計時制且計入酬勞的 '+hrN+' 張，並依新時薪重算應收；幣別不變。' : '')
+    + field('bk-sdate', '開始日', '<input id="bk-sdate" type="date" class="inp w-full" onchange="bkEditPreview()">', dateNote(sdNow))
+    + field('bk-edate', '截止日', '<input id="bk-edate" type="date" class="inp w-full" onchange="bkEditPreview()">', dateNote(edNow))
+    + '</div><div id="bk-preview" class="bk-preview" aria-live="polite"></div></div>';
+  openModal('批次編輯（'+ps.length+' 張）', html, function(){
+    var f = bkEditRead();
+    if(f.sdate && f.edate && f.sdate > f.edate){ showToast('開始日不能晚於截止日', 'amber'); return false; }
+    var hit = BK_PS.filter(function(p){ return bkEditChanges(p, f).length; });
+    if(!hit.length){ showToast('沒有要變更的欄位'); return; }
+    var snap = bulkSnap(hit);
+    hit.forEach(function(p){
+      var old = {budget:p.budget, hrate:p.hrate, earned:p.earned, bill:p.bill, st:p.st}, money = false;
+      if(f.type && p.type !== f.type){ p.type = f.type; if(!wtypeIn(catById(p.type), p.wtype)) delete p.wtype; }
+      if(f.wtype !== null){
+        if(!f.wtype) delete p.wtype;
+        else if(wtypeIn(catById(p.type), f.wtype)) p.wtype = f.wtype;
+      }
+      if(f.st && p.st !== f.st){ setProjectStatus(p, f.st); money = true; }
+      if(f.hrate !== null && bkHrateOk(p) && (p.hrate || 0) !== f.hrate){ p.hrate = f.hrate; money = true; }
+      if(f.sdate) p.sdate = f.sdate;
+      if(f.edate) p.edate = f.edate;
+      if(money) recalcProjectMoney(p, old);
+    });
+    bulkDone(snap, '已修改 '+hit.length+' 張任務');
+  }, '套用');
+  bkWtypeOpts();
+  bkEditPreview();
+}
+function bkEffType(){
+  var t = (document.getElementById('bk-type')||{}).value || '';
+  return t || bkUniform(function(p){ return p.type || ''; });
+}
+function bkWtypeOpts(){
+  var sel = document.getElementById('bk-wtype'), note = document.getElementById('bk-wtype-note');
+  if(!sel) return;
+  var tid = bkEffType(), cat = tid ? catById(tid) : null, list = catWtypes(cat);
+  var changing = !!(document.getElementById('bk-type')||{}).value;
+  if(!cat || !list.length){
+    sel.innerHTML = '<option value="__keep__">'+(changing ? '換類型後原工種不適用者會清空' : '不變更')+'</option>';
+    sel.disabled = true;
+    note.textContent = !cat ? '所選任務的業務類型不同；先統一業務類型才能設定工種。' : '這個業務類型沒有工種。';
+    return;
+  }
+  var wNow = changing ? null : bkUniform(function(p){ return p.wtype || ''; });
+  sel.disabled = false;
+  sel.innerHTML = '<option value="__keep__">'+(changing ? '不變更（原工種不適用者清空）' : '不變更（目前：'+(wNow === null ? '多個值' : wNow ? esc((wtypeIn(cat, wNow)||{}).name || '未設定') : '未指定')+'）')+'</option>'
+    + '<option value="">— 未指定 —</option>'
+    + list.map(function(w){ return '<option value="'+esc(w.id)+'">'+esc(w.name)+'</option>'; }).join('');
+  note.textContent = '只改任務的工種，不會重新帶入階段模板。';
+}
+function bkEditRead(){
+  var v = function(id){ var el = document.getElementById(id); return el && !el.disabled ? el.value : ''; };
+  var w = document.getElementById('bk-wtype'), hr = v('bk-hrate');
+  return {
+    st: v('bk-st'), type: v('bk-type'),
+    wtype: (!w || w.disabled || w.value === '__keep__') ? null : w.value,
+    hrate: hr === '' ? null : Math.max(0, +hr || 0),
+    sdate: v('bk-sdate'), edate: v('bk-edate')
+  };
+}
+// 單張任務會被改到的欄位（用於預覽與判斷是否需要寫入）
+function bkEditChanges(p, f){
+  var out = [], ty = f.type || p.type;
+  if(f.st && (p.st || 'active') !== f.st) out.push('st');
+  if(f.type && p.type !== f.type) out.push('type');
+  if(f.wtype !== null && (f.wtype === '' || wtypeIn(catById(ty), f.wtype)) && (p.wtype || '') !== f.wtype) out.push('wtype');
+  if(f.hrate !== null && bkHrateOk(p) && (p.hrate || 0) !== f.hrate) out.push('hrate');
+  if(f.sdate && (p.sdate || '') !== f.sdate) out.push('sdate');
+  if(f.edate && (p.edate || '') !== f.edate) out.push('edate');
+  return out;
+}
+function bkEditPreview(){
+  var el = document.getElementById('bk-preview'); if(!el) return;
+  var f = bkEditRead(), cnt = {}, hit = 0;
+  BK_PS.forEach(function(p){
+    var ch = bkEditChanges(p, f); if(ch.length) hit++;
+    ch.forEach(function(k){ cnt[k] = (cnt[k] || 0) + 1; });
+  });
+  var dirty = {st:!!f.st, type:!!f.type, wtype:f.wtype !== null, hrate:f.hrate !== null, sdate:!!f.sdate, edate:!!f.edate};
+  document.querySelectorAll('#modal .bk-field').forEach(function(row){ row.classList.toggle('is-dirty', !!dirty[row.dataset.bk.slice(3)]); });
+  if(f.sdate && f.edate && f.sdate > f.edate){ el.innerHTML = '<span style="color:var(--ed-bad)">開始日晚於截止日，請調整。</span>'; return; }
+  if(!hit){ el.textContent = Object.keys(dirty).some(function(k){ return dirty[k]; }) ? '所選任務已是這些值，不會有變更。' : '尚未變更任何欄位。'; return; }
+  var L = {st:'狀態', type:'業務類型', wtype:'工種', hrate:'時薪', sdate:'開始日', edate:'截止日'};
+  var parts = Object.keys(L).filter(function(k){ return cnt[k]; }).map(function(k){ return L[k]+' '+cnt[k]+' 張'; });
+  var skip = f.hrate !== null ? BK_PS.length - BK_PS.filter(bkHrateOk).length : 0;
+  el.innerHTML = '將修改 <strong>'+hit+' 張</strong>：'+parts.join('、')+(skip ? '。時薪略過非計時制或不計酬的 '+skip+' 張' : '')+(cnt.st && f.st === 'done' ? '。標成完成會記錄結案日並依合約重算應收' : '')+'。';
+}
 
 // ---- 移動到群組 ----
 function tagMoveToGrp(){
