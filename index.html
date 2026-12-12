@@ -2938,6 +2938,19 @@ function forceCloudSave() {
 }
 
 var _saveAfterReady = false;
+// 隨雲端同步、匯出匯入的設定鍵（localStorage 的 ft_ 前綴省略）。雲端存檔、離開頁面時的 beacon、匯出、雲端讀取、匯入共用這一份。
+// 只列跨裝置共用的設定；計時、收合狀態、雲端網址與權杖等僅本機的鍵不放進來。
+var CFG_SYNC_KEYS = ['wmode','modules','trate','dl_crit','wtarget','track_limit','show_tracks','show_hints','dash_cfg','unify_cur','ai_note','aix_tpls','aix_shared','phases','phase_hidden','estacc_hide_phases','estacc_hide_types','tk_hide','xp_tpl','focus_cfg'];
+function cfgPack(){
+  var cfg = {};
+  CFG_SYNC_KEYS.forEach(function(k){ cfg[k] = localStorage.getItem('ft_'+k); });
+  return cfg;
+}
+// 寫回本機：跟原本一樣只寫入有值的鍵（雲端或檔案沒有這個鍵時，保留本機原值）
+function cfgApply(cfg){
+  if(!cfg) return;
+  CFG_SYNC_KEYS.forEach(function(k){ if(cfg[k]) localStorage.setItem('ft_'+k, cfg[k]); });
+}
 function cloudSave(){
   var url = getScriptUrl(); if(!url) return;
   if(!CLOUD_READY){
@@ -2950,28 +2963,8 @@ function cloudSave(){
   }
   setSyncStatus('saving');
   
-  // 1. 將所有分散的系統設定打包成物件
-  var cfg = {
-    wmode: localStorage.getItem('ft_wmode'),
-    modules: localStorage.getItem('ft_modules'),
-    trate: localStorage.getItem('ft_trate'),
-    dl_crit: localStorage.getItem('ft_dl_crit'),
-    wtarget: localStorage.getItem('ft_wtarget'),
-    track_limit: localStorage.getItem('ft_track_limit'),
-    show_tracks: localStorage.getItem('ft_show_tracks'),
-    show_hints: localStorage.getItem('ft_show_hints'),
-    dash_cfg: localStorage.getItem('ft_dash_cfg'),
-    unify_cur: localStorage.getItem('ft_unify_cur'),
-    ai_note: localStorage.getItem('ft_ai_note'),
-    aix_tpls: localStorage.getItem('ft_aix_tpls'),
-    aix_shared: localStorage.getItem('ft_aix_shared'),
-    phases: localStorage.getItem('ft_phases'),
-    phase_hidden: localStorage.getItem('ft_phase_hidden'),
-    estacc_hide_phases: localStorage.getItem('ft_estacc_hide_phases'),
-    tk_hide: localStorage.getItem('ft_tk_hide'),
-    xp_tpl: localStorage.getItem('ft_xp_tpl'),
-    focus_cfg: localStorage.getItem('ft_focus_cfg')
-  };
+  // 1. 將所有分散的系統設定打包成物件（共用 CFG_SYNC_KEYS）
+  var cfg = cfgPack();
   
   // 2. 加入 VACS (休假) 與 CFG (設定) 到上傳名單
   var p={version:8,at:new Date().toISOString(),P:P,PJ:PJ,CATS:CATS,TAGS:TAGS,GRPS:GRPS,DLOGS:DLOGS,VENDORS:VENDORS,VACS:VACS,WORKDAYS:WORKDAYS,MEXP:MEXP,FEXP:FEXP,MFIX:MFIX,REM:REM,CFG:cfg};
@@ -3013,11 +3006,7 @@ function applyCloudData(cd){
   REM=cd.REM||[];
   
   // 2. 讀取並覆寫本地端設定檔
-  if(cd.CFG) {
-    ['wmode','modules','trate','dl_crit','wtarget','track_limit','show_tracks','show_hints','dash_cfg','unify_cur','ai_note','aix_tpls','aix_shared','phases','phase_hidden','estacc_hide_phases','tk_hide','xp_tpl','focus_cfg'].forEach(k=>{
-      if(cd.CFG[k]) localStorage.setItem('ft_'+k, cd.CFG[k]);
-    });
-  }
+  if(cd.CFG) cfgApply(cd.CFG);
 
   saveLocal(); syncSel(); rCats(); rProj(); rPay(); rGrp(); rVendors(); renderCal();
   
@@ -3174,27 +3163,7 @@ setInterval(function() {
 function cloudSaveBeacon(){
   var url = getScriptUrl(); if(!url) return false;
   if(!(navigator && navigator.sendBeacon)) return false;
-  var cfg = {
-    wmode: localStorage.getItem('ft_wmode'),
-    modules: localStorage.getItem('ft_modules'),
-    trate: localStorage.getItem('ft_trate'),
-    dl_crit: localStorage.getItem('ft_dl_crit'),
-    wtarget: localStorage.getItem('ft_wtarget'),
-    track_limit: localStorage.getItem('ft_track_limit'),
-    show_tracks: localStorage.getItem('ft_show_tracks'),
-    show_hints: localStorage.getItem('ft_show_hints'),
-    dash_cfg: localStorage.getItem('ft_dash_cfg'),
-    unify_cur: localStorage.getItem('ft_unify_cur'),
-    ai_note: localStorage.getItem('ft_ai_note'),
-    aix_tpls: localStorage.getItem('ft_aix_tpls'),
-    aix_shared: localStorage.getItem('ft_aix_shared'),
-    phases: localStorage.getItem('ft_phases'),
-    phase_hidden: localStorage.getItem('ft_phase_hidden'),
-    estacc_hide_phases: localStorage.getItem('ft_estacc_hide_phases'),
-    tk_hide: localStorage.getItem('ft_tk_hide'),
-    xp_tpl: localStorage.getItem('ft_xp_tpl'),
-    focus_cfg: localStorage.getItem('ft_focus_cfg')
-  };
+  var cfg = cfgPack();
   var payload = {version:8, at:new Date().toISOString(),
     P:P, PJ:PJ, CATS:CATS, TAGS:TAGS, GRPS:GRPS,
     DLOGS:DLOGS, VENDORS:VENDORS, VACS:VACS, WORKDAYS:WORKDAYS, MEXP:MEXP, FEXP:FEXP, MFIX:MFIX, REM:REM, CFG:cfg};
@@ -3244,7 +3213,7 @@ document.addEventListener('visibilitychange', function() {
   }
 });
 function exportJSON(){
-  var cfg={wmode:localStorage.getItem('ft_wmode'),modules:localStorage.getItem('ft_modules'),trate:localStorage.getItem('ft_trate'),dl_crit:localStorage.getItem('ft_dl_crit'),wtarget:localStorage.getItem('ft_wtarget'),track_limit:localStorage.getItem('ft_track_limit'),show_tracks:localStorage.getItem('ft_show_tracks'),show_hints:localStorage.getItem('ft_show_hints'),dash_cfg:localStorage.getItem('ft_dash_cfg'),phases:localStorage.getItem('ft_phases'),phase_hidden:localStorage.getItem('ft_phase_hidden'),estacc_hide_phases:localStorage.getItem('ft_estacc_hide_phases'),tk_hide:localStorage.getItem('ft_tk_hide'),xp_tpl:localStorage.getItem('ft_xp_tpl'),ai_note:localStorage.getItem('ft_ai_note'),aix_tpls:localStorage.getItem('ft_aix_tpls'),aix_shared:localStorage.getItem('ft_aix_shared'),focus_cfg:localStorage.getItem('ft_focus_cfg')};
+  var cfg=cfgPack(); // 共用 CFG_SYNC_KEYS（原本少了 unify_cur、estacc_hide_types）
   var d={version:8,at:new Date().toISOString(),P:P,PJ:PJ,CATS:CATS,TAGS:TAGS,GRPS:GRPS,DLOGS:DLOGS,VENDORS:VENDORS,VACS:VACS,WORKDAYS:WORKDAYS,MEXP:MEXP,FEXP:FEXP,MFIX:MFIX,REM:REM,CFG:cfg};
   var a=document.createElement('a');
   a.href=URL.createObjectURL(new Blob([JSON.stringify(d,null,2)],{type:'application/json'}));
@@ -3267,11 +3236,7 @@ function importJSON(e){
         FEXP=d.FEXP||[]; // 匯入固定支出（舊版檔案沒有此欄 → 空清單）
         MFIX=d.MFIX||{}; // 匯入已壓平的固定支出
         REM=d.REM||[]; // 匯入日曆小提醒
-        if(d.CFG){ // 匯入設定
-          ['wmode','modules','trate','dl_crit','wtarget','track_limit','show_tracks','show_hints','dash_cfg','phases','phase_hidden','estacc_hide_phases','tk_hide','xp_tpl','ai_note','aix_tpls','aix_shared','focus_cfg'].forEach(k=>{
-            if(d.CFG[k]) localStorage.setItem('ft_'+k, d.CFG[k]);
-          });
-        }
+        if(d.CFG) cfgApply(d.CFG); // 匯入設定（共用 CFG_SYNC_KEYS）
         // 不再呼叫 init() — init() 會在有設定雲端時觸發 cloudLoad()
         // 反向把雲端舊資料覆蓋剛 import 的內容，造成資料遺失。
         // 改為手動重渲染所有畫面 + 立刻把新資料推上雲端覆蓋。
@@ -3284,6 +3249,7 @@ function importJSON(e){
         var trkToggle = document.getElementById('cal-toggle-tracks'); if(trkToggle) trkToggle.checked = localStorage.getItem('ft_show_tracks') !== '0';
         applyWorkMode();
         applyHintVisibility();
+        applyUnifyCurUI();
         applyDashPanels();
         rPhaseList();
         refreshPhaseDatalist();
