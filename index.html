@@ -598,7 +598,7 @@ html[data-mod-off~="batch"] [data-mod="batch"]{display:none !important;}
 }
 </style>
 <link rel="stylesheet" href="theme-tokens.css?v=20261030-03">
-<link id="editorial-styles" rel="stylesheet" href="editorial.css?v=20261213-01">
+<link id="editorial-styles" rel="stylesheet" href="editorial.css?v=20261213-02">
 <script src="editorial.js?v=20261030-03" defer></script>
 <link rel="stylesheet" href="appearance-controls.css?v=20261105-01">
 <link rel="stylesheet" href="navy-glass.css?v=20261030-03">
@@ -3529,6 +3529,7 @@ function mergePhaseNames(variantNorms, target){
             keep.estHrs = Math.max(+keep.estHrs||0, +m.estHrs||0) || keep.estHrs;
             if(m.date && (!keep.date || m.date < keep.date)) keep.date = m.date;
             keep.hard = !!keep.hard || !!m.hard;
+            if(keep.pin || m.pin) keep.pin = true;   // 釘選取 OR，合併後不消失
             keep.done = !!keep.done && !!m.done; // 全完成才算完成
             // 縮圖／歸檔位置：keep 沒有就接手；兩邊都有縮圖時，被合併那張移到任務層（「其他」格），不讓它消失
             if(m.thumb){
@@ -3882,6 +3883,7 @@ function pinToFocus(id){
   var p=pBy(id); if(!p) return;
   var wasPaused = p.st==='paused';
   if(wasPaused) setProjectStatus(p,'active');
+  if(wasPaused) offerResumeShift(p,'paused');
   setBucketTarget(p,'focus');
   if(wasPaused) showToast('已改為進行中，並移至「本週焦點」','green');
   save(); rProj();
@@ -4149,6 +4151,7 @@ function updateProjField(id, field, value) {
     p[field] = parseFloat(value) || 0;
   } else if (field === 'st') {
     setProjectStatus(p,value);
+    offerResumeShift(p, old.st);
     // 詳情面板開著時，即時顯示／隱藏結案日欄位並同步日期
     var _dw=document.querySelector('#detail-panel .detail-done-date');
     if(_dw && CUR_DETAIL===id){ _dw.classList.toggle('hidden', p.st!=='done'); var _di=_dw.querySelector('input'); if(_di) _di.value=p.completedAt||''; }
@@ -4751,8 +4754,12 @@ function editCat(id){
         '<div><label class="text-xs text-slate-500 block mb-1">執行方式</label><select id="ec-exec" class="inp">'+execOpts+'</select></div>'+
         '<div><label class="text-xs text-slate-500 block mb-1">預設天數 <span class="text-slate-600">（開始日→截止日）</span></label><input id="ec-days" type="number" min="1" class="inp" value="'+(c.defaultDays||'')+'" placeholder="留空不帶入"></div>'+
       '</div>'+
+      '<div class="grid grid-cols-2 gap-3 mt-3">'+
+        '<div><label class="text-xs text-slate-500 mb-1 flex items-center">提早交件天數'+infoTip('倒排階段日期時，最後一個階段落在「迄」往前這麼多個工作日（軟截止），「迄」維持合約截止日。只決定目標節點放哪裡，排程器照樣會用空檔提早做。留空＝0，跟以前一樣。')+'</label><input id="ec-early" type="number" min="0" step="1" class="inp" value="'+(c.earlyDays||'')+'" placeholder="留空＝0">'+catEarlyHint(c.id)+'</div>'+
+        '<div><label class="text-xs text-slate-500 mb-1 flex items-center">回覆緩衝天數'+infoTip('需要對方確認的階段之後空出這幾個工作日：倒排日期時會留空，排程時下一個階段要等前一階段完成＋緩衝後才開始，等待期間容量讓給其他案子。留空＝0。')+'</label><input id="ec-reply" type="number" min="0" step="1" class="inp" value="'+(c.replyDays||'')+'" placeholder="留空＝0"></div>'+
+      '</div>'+
       '<div class="mt-3">'+
-        '<label class="text-xs text-slate-500 mb-1 flex items-center">預設階段<span class="text-slate-600 ml-1">（未指定工種時使用）</span>'+infoTip('建立任務時沒選工種、或選的工種還沒有模板時自動帶入，工時加總即為總預估。有起訖日時，階段日期會平均排在期間內（軟截止）。工種與工種模板在分類管理頁的「工種」展開後設定。')+'</label>'+
+        '<label class="text-xs text-slate-500 mb-1 flex items-center">預設階段<span class="text-slate-600 ml-1">（未指定工種時使用）</span>'+infoTip('建立任務時沒選工種、或選的工種還沒有模板時自動帶入，工時加總即為總預估。有起訖日時，階段日期依各階段工時比例排在期間內的工作日（跳過休假，軟截止）。工種與工種模板在分類管理頁的「工種」展開後設定。')+'</label>'+
         '<div id="ec-ph-rows" class="flex flex-col gap-1.5">'+(c.tplPhases||[]).map(function(x){ return ecPhRowHtml(x.name, x.est); }).join('')+'</div>'+
         '<button type="button" class="text-[11px] text-slate-500 hover:text-sky-400 mt-1.5" onclick="ecAddPhRow()">＋ 階段</button>'+
       '</div>'+
@@ -4770,12 +4777,23 @@ function editCat(id){
     c.tplExec=document.getElementById('ec-exec').value||null;
     var d=parseInt(document.getElementById('ec-days').value);
         c.defaultDays=isNaN(d)||d<1?null:d;
+    var ed=parseInt(document.getElementById('ec-early').value), rd=parseInt(document.getElementById('ec-reply').value);
+    if(ed>0) c.earlyDays=ed; else delete c.earlyDays;
+    if(rd>0) c.replyDays=rd; else delete c.replyDays;
     var phs=Array.prototype.map.call(document.querySelectorAll('#ec-ph-rows .ec-ph-row'), function(r){
       return {name:r.querySelector('select').value, est:Math.max(0, parseFloat(r.querySelector('input').value)||0)};
     }).filter(function(x){ return x.name; });
     if(phs.length) c.tplPhases=phs; else delete c.tplPhases;
     save();rCats();syncSel();
   },'儲存');
+}
+// 參考值：過去這個業務類型平均提早幾個工作日交件（不自動套用）
+function catEarlyHint(cid){
+  var xs = PJ.filter(function(p){ return p.type === cid && p.st === 'done' && p.completedAt && p.edate; })
+    .map(function(p){ return workdaysBetween(p.completedAt, p.edate); });
+  if(!xs.length) return '';
+  var avg = xs.reduce(function(a, v){ return a+v; }, 0) / xs.length, r = Math.round(Math.abs(avg)*10)/10;
+  return '<p class="text-[10px] text-slate-600 mt-1">參考：過去 '+xs.length+' 件平均'+(r === 0 ? '在截止日當天交件' : (avg > 0 ? '提早 '+r : '晚 '+r)+' 個工作日交件')+'</p>';
 }
 function ecPhRowHtml(name, est){
   return '<div class="ec-ph-row flex items-center gap-2">'
@@ -5163,18 +5181,196 @@ function onQuickSdateChange(){
    有起訖日：階段日期平均排在期間內，最後一段＝截止日，皆為軟截止；沒有日期則只帶名稱。
    withEst=false 時只帶名稱（例如批量建立時那一行自己指定了總預估）。
    wt／p 可省略：省略時只看業務類型模板，行為與加入工種前相同。 */
+/* ---- 階段日期倒排（第 4 步）----
+   只在三個時機計算：套用模板、新建任務、使用者按「重排日期」；算完就是普通日期，不持續重算。
+   ・依各階段工時佔比分配工作日，跳過休假（VACS）與週末；加班日（WORKDAYS）算工作日。
+   ・起始日已過：只在今天～截止日之間分配。
+   ・業務類型的「提早交件天數」（c.earlyDays，留空＝0）：最後一個階段落在「迄 − N 個工作日」，仍是軟截止；「迄」不變。
+   ・業務類型的「回覆緩衝天數」（c.replyDays，留空＝0）：階段之間空出這幾個工作日。
+   ・釘選（m.pin）的節點是固定錨點，各段之間各自按比例分配。 */
+var MS_PLAN_MIN_N = 3; // 歷史階段比例至少要幾件已結案任務
+function _dayAdd(ds, n){ var d = new Date(ds+'T00:00:00'); d.setDate(d.getDate()+n); return toLocalDate(d); }
+function _dayDiff(a, b){ return Math.round((new Date(b+'T00:00:00') - new Date(a+'T00:00:00')) / 86400000); }
+// 從 ds 往後數 n 個工作日（不含 ds 本身）；n<0 往前數
+function addWorkdays(ds, n){
+  var d = new Date(ds+'T00:00:00'), step = n < 0 ? -1 : 1, left = Math.abs(n), guard = 0;
+  while(left > 0 && guard++ < 800){ d.setDate(d.getDate()+step); if(!isDayOff(toLocalDate(d), d.getDay())) left--; }
+  return toLocalDate(d);
+}
+// 業務類型的歷史階段比例（已結案、自己執行的一般任務；實際工時合計佔比）。樣本不足回傳 null。
+function typePhaseRatio(typeId){
+  var pool = PJ.filter(function(x){
+    return x.type === typeId && x.st === 'done' && (+x.hrs||0) > 0 && !x.estExclude
+      && x.execMode !== 'outsource' && x.execMode !== 'resell' && x.bill !== 'hourly' && !isRecurring(x);
+  });
+  if(pool.length < MS_PLAN_MIN_N) return null;
+  var agg = estPhaseAgg(pool), out = {}, tot = 0;
+  Object.keys(agg.byPhase).forEach(function(k){
+    if(k === agg.miscKey) return;
+    var s = agg.byPhase[k].actArr.reduce(function(a, v){ return a+v; }, 0);
+    if(s > 0){ out[k] = s; tot += s; }
+  });
+  if(tot <= 0) return null;
+  Object.keys(out).forEach(function(k){ out[k] /= tot; });
+  return out;
+}
+// 各階段的權重：有填工時用工時（沒填的補平均）→ 都沒填時用業務類型的歷史階段比例 → 再不行就平均
+function msWeights(list, typeId){
+  var est = list.map(function(x){ return +(x.est != null ? x.est : x.estHrs) || 0; });
+  var known = est.filter(function(v){ return v > 0; });
+  if(known.length){
+    var avg = known.reduce(function(a, v){ return a+v; }, 0) / known.length;
+    return est.map(function(v){ return v > 0 ? v : avg; });
+  }
+  var r = typeId ? typePhaseRatio(typeId) : null;
+  if(r){
+    var w = list.map(function(x){ return r[phaseStatKey(x.name)] || 0; });
+    var kn = w.filter(function(v){ return v > 0; });
+    if(kn.length){
+      var av = kn.reduce(function(a, v){ return a+v; }, 0) / kn.length;
+      return w.map(function(v){ return v > 0 ? v : av; });
+    }
+  }
+  return list.map(function(){ return 1; });
+}
+// 依權重把 n 個節點排在 [startStr, endStr] 的工作日上；最後一個固定在 endStr。gap＝階段之間的緩衝工作日。
+function msPlanDates(weights, startStr, endStr, gap){
+  var n = weights.length, out = [];
+  if(!n) return out;
+  var days = [], d = new Date(startStr+'T00:00:00'), guard = 0;
+  while(guard++ < 1000){ var ds = toLocalDate(d); if(ds > endStr) break; if(!isDayOff(ds, d.getDay())) days.push(ds); d.setDate(d.getDate()+1); }
+  if(!days.length){ for(var j = 0; j < n; j++) out.push(endStr); return out; }
+  gap = Math.max(0, Math.floor(+gap||0));
+  var work = days.length - gap*(n-1);
+  if(work < n){ gap = 0; work = days.length; } // 期間太短放不下緩衝：不留緩衝
+  var W = weights.reduce(function(a, v){ return a+v; }, 0) || n, cum = 0, prev = -1;
+  weights.forEach(function(w, i){
+    if(i === n-1){ out.push(endStr); return; }
+    cum += (W === n && !weights.some(function(v){ return v > 0; })) ? 1 : w;
+    var k = Math.max(1, Math.round(work * cum / W));
+    var idx = Math.min(days.length-1, Math.max(prev, k - 1 + i*gap));
+    prev = idx; out.push(days[idx]);
+  });
+  return out;
+}
+// 倒排的期間：起點＝起始日（已過則今天），終點＝迄（有提早交件天數時往前推 N 個工作日）
+function msPlanWindow(sdate, edate, cat){
+  if(!edate) return null;
+  var today = toLocalDate();
+  var start = (sdate && sdate > today) ? sdate : today;
+  var end = edate, early = Math.max(0, parseInt(cat && cat.earlyDays) || 0);
+  if(early > 0){ var e2 = addWorkdays(edate, -early); if(e2 >= start) end = e2; }
+  if(start > end) start = (sdate && sdate <= end) ? sdate : end; // 截止日已過：照原期間排
+  return {start:start, end:end, early:early, gap:Math.max(0, parseInt(cat && cat.replyDays) || 0)};
+}
+// 「重排日期」：依目前的休假與工時，重排未完成、未釘選的節點。回傳 [{m, from, to}]（只算不寫）
+function msReflowPlan(p){
+  var win = msPlanWindow(p.sdate, p.edate, catById(p.type));
+  if(!win) return [];
+  var seq = (p.milestones||[]).filter(function(m){ return m && !m.done; });
+  var allW = msWeights(seq.map(function(m){ return {name:m.name, est:m.estHrs}; }), p.type);
+  var wOf = function(m){ return allW[seq.indexOf(m)]; };
+  var changes = [], run = [], segStart = win.start;
+  function flush(endStr, anchor){
+    if(!run.length) return;
+    var items = anchor ? run.concat([anchor]) : run;
+    var end = endStr < segStart ? segStart : endStr;
+    var dates = msPlanDates(items.map(wOf), segStart, end, win.gap);
+    run.forEach(function(m, i){ if(m.date !== dates[i]) changes.push({m:m, from:m.date||'', to:dates[i]}); });
+    run = [];
+  }
+  seq.forEach(function(m){
+    if(m.pin && m.date){
+      flush(m.date, m);
+      if(m.date >= segStart) segStart = win.gap > 0 ? addWorkdays(m.date, win.gap) : _dayAdd(m.date, 1);
+    } else run.push(m);
+  });
+  flush(win.end < segStart ? segStart : win.end, null);
+  return changes;
+}
+function reflowMs(pid){
+  var p = pBy(pid); if(!p) return;
+  if(!p.edate){ showToast('需要合約截止日（迄）才能重排', 'amber'); return; }
+  var ch = msReflowPlan(p);
+  if(!ch.length){ showToast('依目前的休假與工時，未釘選的節點不需要移動'); return; }
+  var html = '<div class="flex flex-col gap-3 text-sm">'
+    + '<div class="text-slate-300">依目前的休假與各階段工時比例，重排 <span class="text-sky-300">'+ch.length+'</span> 個未完成、未釘選的節點：</div>'
+    + '<div class="bg-slate-950/50 border border-slate-800 rounded-lg px-3 py-1.5">' + ch.map(function(c){
+        return '<div class="flex items-center gap-2 text-xs py-1 border-b border-slate-800/60 last:border-0"><span class="text-slate-300 flex-1 min-w-0 truncate">◇ '+esc(phaseLabel(c.m))+'</span>'
+          + '<span class="font-mono text-slate-500">'+(esc(c.from)||'未定')+'</span><span class="text-slate-600">→</span><span class="font-mono text-sky-300">'+esc(c.to)+'</span></div>';
+      }).join('') + '</div>'
+    + '<div class="text-[10px] text-slate-500">已完成與釘選的節點不動；「迄」不會改變。</div></div>';
+  openModal('重排階段日期', html, function(){
+    ch.forEach(function(c){ c.m.date = c.to; });
+    p.milestones.sort(function(a,b){ return (a.date||'9').localeCompare(b.date||'9'); });
+    save(); rerenderActive(); warnMsAfterEdate(p);
+    showToast('已重排 '+ch.length+' 個節點');
+  }, '重排');
+}
+function toggleMsPin(pid, idx){
+  var p = pBy(pid); if(!p || !p.milestones || !p.milestones[idx]) return;
+  var m = p.milestones[idx];
+  if(m.pin) delete m.pin; else m.pin = true;
+  save(); rerenderActive();
+}
+// 從暫停改回進行中：提示把未完成、未釘選的節點順延暫停的天數（各階段間隔不變）
+function offerResumeShift(p, prevSt){
+  if(!p || prevSt !== 'paused' || p.st !== 'active') return;
+  var h = (p.statusHistory||[]).filter(function(x){ return x.to === 'paused'; });
+  var since = h.length ? h[h.length-1].date : '';
+  var today = toLocalDate();
+  if(!since || since >= today) return;
+  var n = _dayDiff(since, today);
+  var ms = (p.milestones||[]).filter(function(m){ return m && !m.done && !m.pin && m.date; });
+  if(!ms.length || n <= 0) return;
+  setTimeout(function(){
+    if(!confirm('「'+p.name+'」暫停了 '+n+' 天。\n要把 '+ms.length+' 個未完成、未釘選的階段日期一起往後延 '+n+' 天嗎？\n（各階段間隔不變；釘選的節點與「迄」不會改動）')) return;
+    ms.forEach(function(m){ m.date = _dayAdd(m.date, n); });
+    p.milestones.sort(function(a,b){ return (a.date||'9').localeCompare(b.date||'9'); });
+    save(); rerenderActive(); warnMsAfterEdate(p);
+    showToast('已順延 '+ms.length+' 個階段 '+n+' 天');
+  }, 0);
+}
+// 暫停天數（只算結案日之前）：比較結案日與截止日時，分出客戶造成（暫停）與自己造成的延遲
+function pausedDays(p, until){
+  var hist = p.statusHistory || [], days = 0, from = null;
+  until = until || toLocalDate();
+  hist.forEach(function(x){
+    if(x.to === 'paused' && !from) from = x.date;
+    else if(x.to !== 'paused' && from){ days += Math.max(0, _dayDiff(from, x.date < until ? x.date : until)); from = null; }
+  });
+  if(from && from < until) days += _dayDiff(from, until);
+  return days;
+}
+function doneDelayHtml(p){
+  if(p.st !== 'done' || !p.completedAt || !p.edate || p.completedAt <= p.edate) return '';
+  var late = _dayDiff(p.edate, p.completedAt), pz = Math.min(late, pausedDays(p, p.completedAt)), self = late - pz;
+  return '<div class="detail-done-delay text-[10px] text-slate-500 mb-2" title="結案日晚於合約截止日的天數，扣掉暫停期間（多半在等客戶）後才是自己造成的延遲">晚於迄 '+late+' 天'
+    + (pz > 0 ? '：暫停 '+pz+' 天、<span class="'+(self>0?'text-amber-400':'text-slate-400')+'">自己 '+self+' 天</span>' : '') + '</div>';
+}
+// 存檔後的可行性檢查（只讀試算）：排不完或預計晚於合約截止日就提示。輕量計時模式（排程日曆關閉）不提示。
+function warnSchedFeasibility(pids){
+  if(!modOn('cal') || !pids || !pids.length) return;
+  var R; try{ R = computeSchedule(); }catch(e){ return; }
+  var msgs = [];
+  pids.forEach(function(pid){
+    var x = (R.edateLate||[]).find(function(e){ return e.p.id === pid; });
+    if(x) msgs.push('「'+x.p.name+'」'+(x.cantfit ? '排不完' : '預計 '+x.finish+' 才完成')+'，晚於合約截止日 '+x.p.edate);
+    else {
+      var hl = R.units.filter(function(u){ return u.pid === pid && u.hard && u.deadline && (u.remaining > 0.01 || (u.lastDay && u.lastDay > u.deadline)); });
+      if(hl.length) msgs.push('「'+hl[0].pname+'」的硬截止「'+(hl[0].phaseLabel||'階段')+'」'+hl[0].deadline+' 來不及');
+    }
+  });
+  if(msgs.length) showToast('⚠ 依目前排程：'+msgs.slice(0, 2).join('；')+(msgs.length > 2 ? ' 等 '+msgs.length+' 件' : ''), 'amber');
+}
 function tplPhaseMilestones(cat, sdate, edate, withEst, wt, p){
   var src = phaseTplSrc(cat, wt, p);
   var ph = src ? src.phases : [];
   if(!ph.length) return [];
   var dates = [];
   if(sdate && edate && edate >= sdate){
-    var s0 = new Date(sdate+'T00:00:00'), e0 = new Date(edate+'T00:00:00');
-    var span = Math.round((e0 - s0) / 86400000);
-    ph.forEach(function(x, i){
-      var d = new Date(s0); d.setDate(d.getDate() + Math.round(span * (i+1) / ph.length));
-      dates.push(toLocalDate(d));
-    });
+    var win = msPlanWindow(sdate, edate, cat);
+    dates = msPlanDates(msWeights(ph, cat && cat.id), win.start, win.end, win.gap);
   }
   return ph.map(function(x, i){
     var m = {name:x.name, date:dates[i]||'', done:false, hard:false};
@@ -5194,6 +5390,18 @@ function applyTplPhases(np, cat, withEst){
   np.milestones = ms;
   var te = tplPhaseEst(cat, wt, np);
   if(withEst && te > 0 && !(np.estHrs > 0)) np.estHrs = te;
+  // 指定了工種、自己填了總預估（例如批量建立那一行）：依模板工時比例、沒有時依業務類型的歷史階段比例拆分總工時
+  if(!withEst && wt && !wtypeTplSkip(np) && (+np.estHrs||0) > 0 && ms.length > 1){
+    var src = phaseTplSrc(cat, wt, np), hasEst = src && src.phases.some(function(x){ return (+x.est||0) > 0; });
+    var ratio = hasEst ? null : typePhaseRatio(np.type);
+    if(hasEst || ratio){
+      var w = msWeights(src.phases, np.type), W = w.reduce(function(a, v){ return a+v; }, 0), given = 0;
+      ms.forEach(function(m, i){
+        var e = i === ms.length-1 ? Math.round((np.estHrs - given)*2)/2 : Math.round(np.estHrs * w[i] / W * 2)/2;
+        if(e > 0){ m.estHrs = e; given += e; }
+      });
+    }
+  }
   return true;
 }
 // 任務已有階段時的「套用模板」：只補上模板中缺少的階段；已有同名階段只補空白的預估工時，不改日期、勾選與工時紀錄
@@ -5281,6 +5489,7 @@ function addProj(){
   applyTplPhases(np, npCat, true);
   PJ.unshift(np);
   save();rProj();rGrp();syncSel();
+  warnSchedFeasibility([np.id]);
   document.getElementById('pj-name').value='';
   document.getElementById('pj-budget').value='';
   document.getElementById('pj-vendor').value='';
@@ -5451,6 +5660,7 @@ function openBatchCreate(){
     for(var i = made.length - 1; i >= 0; i--) PJ.unshift(made[i]);
     save(); rProj(); rGrp(); syncSel();
     showToast('已建立 '+made.length+' 張任務');
+    warnSchedFeasibility(made.map(function(x){ return x.id; }));
   }, '建立');
   batchTypeChange();
   if(curGrp){ var g = document.getElementById('bc-grp'); if(g) g.value = curGrp; }
@@ -5581,6 +5791,7 @@ function editProj(id) {
     p.budget=+document.getElementById('ep-budget').value||0;p.budgetCur=document.getElementById('ep-budgetCur').value||'TWD';
     p.hrate=+document.getElementById('ep-hrate').value||0;
     
+    var prevSt=p.st;
     setProjectStatus(p,document.getElementById('ep-st').value);
     
     if(p.nonBillable){ p.budget=0; p.hrate=0; }
@@ -5613,6 +5824,8 @@ function editProj(id) {
     if(p.wtype && p.wtype!==oldW && !(p.milestones||[]).length) applyTplPhases(p, catById(p.type), true);
     save();rProj();rGrp();syncSel();
     warnMsAfterEdate(p);
+    offerResumeShift(p, prevSt);
+    warnSchedFeasibility([p.id]);
   },'儲存');
   var dupBtn=document.getElementById('modal-extra');
   if(dupBtn){
@@ -5661,8 +5874,14 @@ function dupProjFromForm(srcId){
   if(src.recurring!==undefined) np.recurring=src.recurring;
   if(+src.reserveWk>0) np.reserveWk=src.reserveWk;
   if(Array.isArray(src.milestones)&&src.milestones.length){
+    // 階段日期依新的起始日平移（沒有起始日時改看「迄」）；歸檔位置不沿用；階段附註保留（描述的是階段內容）
+    var shift=0;
+    if(src.sdate&&np.sdate) shift=_dayDiff(src.sdate, np.sdate);
+    else if(src.edate&&np.edate) shift=_dayDiff(src.edate, np.edate);
     np.milestones=src.milestones.map(function(m){
-      var c=Object.assign({},m); c.done=false; delete c.doneAt; delete c.thumb; delete c.fid; return c;
+      var c=Object.assign({},m); c.done=false; delete c.doneAt; delete c.thumb; delete c.fid; delete c.path;
+      if(shift&&c.date) c.date=_dayAdd(c.date, shift);
+      return c;
     });
   }
   PJ.unshift(np);
@@ -5783,6 +6002,7 @@ function openDetail(id){
           <div class="detail-done-date ${p.st==='done'?'':'hidden'}">
             <label class="text-[10px] text-slate-500 mb-1 block">結案日</label>
             <input type="date" class="inp mb-2" value="${esc(p.completedAt||'')}" onchange="updateProjField(${id}, 'completedAt', this.value)">
+            ${doneDelayHtml(p)}
           </div>
           <label class="text-[10px] text-slate-500 mb-1 block">累計工時</label>
           <div class="detail-total-hours text-base font-bold text-blue-300 leading-none">${formatHrs(p.hrs||0)}</div>
@@ -5987,6 +6207,11 @@ function openDetail(id){
             return '<button type="button" onclick="applyTplToProj('+id+')" class="detail-apply-tpl text-[11px] text-slate-500 hover:text-sky-300 px-1.5 py-0.5 rounded hover:bg-slate-800/60 transition-colors" title="'+esc('依「'+src.label+'」模板補上缺少的階段：'+tplPhaseText(src.phases))+'">套用模板</button>';
           })()}
           ${(function(){
+            // 重排日期：有「迄」、還有未完成且未釘選的節點時才顯示
+            if(p.st==='done' || !p.edate || !(p.milestones||[]).some(function(m){ return m && !m.done && !m.pin; })) return '';
+            return '<button type="button" onclick="reflowMs('+id+')" class="detail-reflow-ms text-[11px] text-slate-500 hover:text-sky-300 px-1.5 py-0.5 rounded hover:bg-slate-800/60 transition-colors" title="依目前的休假與各階段工時比例，重排未完成、未釘選的節點（套用前可預覽）">重排日期</button>';
+          })()}
+          ${(function(){
             var msSum=(p.milestones||[]).reduce(function(s,m){return s+(+m.estHrs||0);},0);
             if(msSum<=0) return '';
             var same=(+p.estHrs||0)===msSum;
@@ -6017,6 +6242,7 @@ function openDetail(id){
                   <input type="checkbox" class="accent-rose-500 w-3.5 h-3.5 cursor-pointer" ${m.hard?'checked':''} data-msf="hard" onchange="editMS(${id},${i},this)">
                   <span class="text-[9px] ${m.hard?'text-rose-400':'text-slate-600'}">硬截止</span>
                 </label>
+                <button type="button" class="ms-pin flex items-center justify-center w-6 h-6 rounded transition-colors ${m.pin?'text-sky-300':'text-slate-600 opacity-40 hover:opacity-100 hover:text-slate-300 focus-visible:opacity-100'}" aria-pressed="${m.pin?'true':'false'}" aria-label="釘選日期" title="${m.pin?'已釘選：重排日期、連動順延與暫停恢復時都不會移動這個日期（點擊取消）':'釘選日期：重排日期、連動順延與暫停恢復時都不會移動這個日期'}" onclick="toggleMsPin(${id},${i})">${pinSvg(13)}</button>
                 <input type="date" class="bg-transparent hover:bg-slate-900/50 border border-transparent hover:border-slate-700 rounded px-1.5 py-1 text-xs outline-none ${msAfterEdate(p).indexOf(m)!==-1?'text-rose-400 ms-after-edate':(m.done?'text-slate-500':'text-slate-400')} transition-colors" value="${m.date||''}" data-msf="date" onchange="editMS(${id},${i},this)"${msAfterEdate(p).indexOf(m)!==-1?` title="晚於合約截止日 ${esc(p.edate)}" aria-invalid="true"`:''}>
                 <button class="text-slate-600 hover:text-red-400 px-1" onclick="delMS(${id},${i})">✕</button>
               </div>
@@ -6250,7 +6476,10 @@ function delMS(pid,idx){
 }
 function toggleMS(pid,idx){
   var p=pBy(pid);if(!p||!p.milestones)return;
-  p.milestones[idx].done=!p.milestones[idx].done;save();rerenderActive();
+  var m=p.milestones[idx];
+  m.done=!m.done;
+  if(m.done) m.doneAt=toLocalDate(); else delete m.doneAt;   // 完成日：排程的回覆緩衝從這天起算
+  save();rerenderActive();
 }
 function editMS(pid,idx,el){
   var p=pBy(pid);if(!p||!p.milestones)return;
@@ -6267,7 +6496,18 @@ function editMS(pid,idx,el){
   if(f==='note')p.milestones[idx].note=el.value.trim();
   if(f==='estHrs')p.milestones[idx].estHrs=(+el.value)||0;
   if(f==='hard')p.milestones[idx].hard=el.checked;
-  if(f==='date'){p.milestones[idx].date=el.value;p.milestones.sort(function(a,b){return(a.date||'9').localeCompare(b.date||'9');});}
+  if(f==='date'){
+    var mOld=p.milestones[idx].date||'', mNew=el.value;
+    // 連動順延：後面未完成、未釘選的階段一起位移同樣天數
+    if(mOld && mNew && mOld!==mNew){
+      var dd=_dayDiff(mOld, mNew);
+      var fol=p.milestones.filter(function(x, j){ return j>idx && x && !x.done && !x.pin && x.date; });
+      if(fol.length && confirm('後面 '+fol.length+' 個未完成、未釘選的階段（'+fol.map(function(x){ return x.name; }).join('、')+'）要一起'+(dd>0?'延後':'提前')+' '+Math.abs(dd)+' 天嗎？\n\n取消＝只改這一個階段。')){
+        fol.forEach(function(x){ x.date=_dayAdd(x.date, dd); });
+      }
+    }
+    p.milestones[idx].date=mNew;p.milestones.sort(function(a,b){return(a.date||'9').localeCompare(b.date||'9');});
+  }
   save();rerenderActive();
   if(f==='date') warnMsAfterEdate(p);
 }
@@ -11380,7 +11620,7 @@ function computeSchedule(extra, capOverride){
     // 有日期的階段一律保留；已完成又沒填工時的階段不影響排程，略過。
     var phases = allMs.map(function(m){
       var e = +m.estHrs || 0;
-      return {label:m.name, deadline:m.date, est:e, done:!!m.done,
+      return {label:m.name, deadline:m.date, est:e, done:!!m.done, doneAt:m.doneAt||'',
               hard:(typeof m.hard==='boolean') ? m.hard : false, auto: e <= 0 && !m.done};
     }).filter(function(ph){ return ph.est > 0 || ph.auto; });
 
@@ -11431,17 +11671,24 @@ function computeSchedule(extra, capOverride){
     // ---- 瀑布式扣抵已投入工時 ----
     var pool = p.hrs || 0;
     var unitsBefore = units.length;
+    // 回覆緩衝（業務類型設定，工作日）：下一階段要等前一階段完成＋緩衝後才開始；等待期間容量讓給其他案子
+    var buf = Math.max(0, parseInt((catById(p.type)||{}).replyDays) || 0);
     phases.forEach(function(ph, i){
       var consumed = ph.done ? ph.est : Math.min(pool, ph.est);
       pool = Math.max(0, pool - ph.est);
       var remaining = ph.done ? 0 : ph.est - consumed;
       if(remaining <= 0) return;
+      var sc = (p.sdate && p.sdate > schedStartStr) ? p.sdate : schedStartStr;
+      if(buf > 0 && i > 0 && phases[i-1].done && phases[i-1].doneAt){
+        var rdy = _dayAdd(addWorkdays(phases[i-1].doneAt, buf), 1);
+        if(rdy > sc) sc = rdy;
+      }
       units.push({
         pid: p.id, pname: p.name, phaseLabel: ph.label, phaseIdx: i,
         deadline: ph.deadline, hard: !!ph.hard,
         remaining: Math.round(remaining*100)/100, total: Math.round(ph.est*100)/100,
         prov: !!prov, auto: !!ph.auto,
-        startConstraint: (p.sdate && p.sdate > schedStartStr) ? p.sdate : schedStartStr,
+        startConstraint: sc, buf: buf, edate: p.edate || '',
         firstDay: null, lastDay: null
       });
     });
@@ -11457,7 +11704,7 @@ function computeSchedule(extra, capOverride){
           pid: p.id, pname: p.name, phaseLabel: otLabel, phaseIdx: openIdx,
           deadline: oph.deadline, hard: !!oph.hard,
           remaining: otTail, total: otTail,
-          prov: false, auto: false, ot: true,
+          prov: false, auto: false, ot: true, edate: p.edate || '',
           startConstraint: (p.sdate && p.sdate > schedStartStr) ? p.sdate : schedStartStr,
           firstDay: null, lastDay: null
         });
@@ -11491,7 +11738,14 @@ function computeSchedule(extra, capOverride){
     if(u.remaining <= 0) return false;
     if(dateStr < u.startConstraint) return false;
     // 同任務的前一階段需已排完（瀑布式相依）
-    return !units.some(function(o){ return o.pid===u.pid && o.phaseIdx < u.phaseIdx && o.remaining > 0; });
+    if(units.some(function(o){ return o.pid===u.pid && o.phaseIdx < u.phaseIdx && o.remaining > 0; })) return false;
+    // 回覆緩衝：前一階段排完的那天之後，再等 buf 個工作日
+    if(u.buf > 0){
+      var prevU = null;
+      units.forEach(function(o){ if(o.pid===u.pid && o.phaseIdx < u.phaseIdx && o.lastDay && (!prevU || o.phaseIdx > prevU.phaseIdx)) prevU = o; });
+      if(prevU && dateStr <= addWorkdays(prevU.lastDay, u.buf)) return false;
+    }
+    return true;
   }
   function priority(a,b){
     if(a.hard !== b.hard) return a.hard ? -1 : 1;
@@ -11525,8 +11779,17 @@ function computeSchedule(extra, capOverride){
     d.setDate(d.getDate()+1);
     dayCount++;
   }
+  // ---- 合約截止日（迄）當硬截止檢查：任務預估完成日晚於「迄」，或排不完 ----
+  var edateLate = [], byPid = {};
+  units.forEach(function(u){ if(u.pid !== -1 && u.edate) (byPid[u.pid] = byPid[u.pid] || []).push(u); });
+  Object.keys(byPid).forEach(function(k){
+    var us = byPid[k], ed = us[0].edate;
+    var cantfit = us.some(function(u){ return !u.firstDay || u.remaining > 0.01; });
+    var finish = us.reduce(function(mx, u){ return u.lastDay && u.lastDay > mx ? u.lastDay : mx; }, '');
+    if(cantfit || (finish && finish > ed)){ var pp = pBy(+k); if(pp) edateLate.push({p:pp, finish:finish, cantfit:cantfit}); }
+  });
   return {units:units, allocByDate:allocByDate, noEst:noEst, overSum:overSum, spent:spent, overtime:overtime,
-          reserveList:reserveList, rsvMissing:rsvMissing, provisional:provisional, msAuto:msAuto, msNoRoom:msNoRoom};
+          reserveList:reserveList, rsvMissing:rsvMissing, provisional:provisional, msAuto:msAuto, msNoRoom:msNoRoom, edateLate:edateLate};
 }
 
 /* ============================================================
@@ -12254,6 +12517,10 @@ function renderSched(){
     var finish = u.lastDay, st, stCls, late=false, cantfit=false, slackDays=null;
     if(!u.firstDay || u.remaining > 0.01){
       st = '排不進'; stCls = 'text-red-400'; cantfit = !!u.deadline;
+    } else if(u.edate && finish > u.edate){
+      // 晚於合約截止日：不論階段是軟是硬，照硬截止的方式警示
+      late = true;
+      st = '✗ 晚於合約截止日（晚 '+(-workdaysBetween(finish, u.edate))+' 天）'; stCls = 'text-red-400 font-semibold';
     } else if(!u.deadline){
       st = '無截止日'; stCls = 'text-slate-500';
     } else if(finish <= u.deadline){
@@ -12370,6 +12637,12 @@ function renderSched(){
     html += '<div class="text-[11px] text-slate-500 px-1 mb-1"><span class="cursor-help" title="已投入 ≥ 預估，或階段全數完成，不再排程">剩餘 0h：</span>'+R.spent.map(function(p){
       return '<span class="cursor-pointer underline decoration-dotted hover:text-slate-300" onclick="openDetail('+p.id+')" title="已投入 '+formatHrs(p.hrs||0)+' / 預估 '+formatHrs(p.estHrs||0)+'">'+esc(p.name)+'</span>';
     }).join('、')+'<span class="text-slate-600">　→ 若還沒做完，請至詳情上調預估工時</span></div>';
+  }
+  // 預估完成日晚於合約截止日（迄）：最後一個階段改成軟截止後，仍要把「迄」當硬截止警示
+  if(R.edateLate && R.edateLate.length){
+    html += '<div class="sched-edate-late text-[11px] text-rose-400 px-1 mb-1"><span class="cursor-help" title="依目前的容量與休假，這些任務排不完或預計完成日晚於合約截止日（迄）">⚠ 預計晚於合約截止日：</span>'+R.edateLate.map(function(x){
+      return '<span class="cursor-pointer underline decoration-dotted hover:text-rose-300" onclick="openDetail('+x.p.id+')" title="'+(x.cantfit ? '排不完' : '預計 '+esc(x.finish)+' 完成')+'　＞　迄 '+esc(x.p.edate)+'">'+esc(x.p.name)+'</span>';
+    }).join('、')+'</div>';
   }
   // 階段晚於合約截止日（迄）：所有未完成任務都檢查，不限是否參與排程
   var msLateProj = (PJ||[]).filter(function(p){ return msAfterEdate(p).length > 0; });
@@ -12577,7 +12850,7 @@ function renderSched(){
       R.units.forEach(function(u){
         if(u.pid === -1) return;
         var cantfit = (!u.firstDay || u.remaining > 0.01) && u.deadline;
-        var hardLate = u.hard && u.deadline && u.lastDay && u.lastDay > u.deadline;
+        var hardLate = (u.hard && u.deadline && u.lastDay && u.lastDay > u.deadline) || (u.edate && u.lastDay && u.lastDay > u.edate);
         if(cantfit || hardLate) lateCnt++;
       });
       var warnTotal = lateCnt + noEstDl.length + R.overSum.length + provList.length + R.msNoRoom.length;

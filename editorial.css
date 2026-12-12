@@ -188,7 +188,11 @@ body:has(:is(#v-proj,.editorial-page):not(.hidden)) #detail-panel .detail-ms-met
 body:has(:is(#v-proj,.editorial-page):not(.hidden)) #detail-panel .detail-ms-meta>input[type="date"]{grid-column:2;grid-row:1;width:100%;min-width:0}
 body:has(:is(#v-proj,.editorial-page):not(.hidden)) #detail-panel .detail-ms-meta>label{grid-column:3;grid-row:1}
 body:has(:is(#v-proj,.editorial-page):not(.hidden)) #detail-panel .detail-ms-meta>button{grid-column:4;grid-row:1}
-@media(max-width:480px){body:has(:is(#v-proj,.editorial-page):not(.hidden)) #detail-panel .detail-ms-create-grid{grid-template-columns:minmax(0,128px) minmax(0,1fr);column-gap:12px}body:has(:is(#v-proj,.editorial-page):not(.hidden)) #detail-panel .detail-ms-meta{grid-template-columns:52px minmax(0,1fr) 60px 22px;gap:4px}}
+/* 階段列的釘選鈕：已存在的階段列多一欄（新增階段草稿列維持 4 欄） */
+body:has(:is(#v-proj,.editorial-page):not(.hidden)) #detail-panel .detail-ms-list .detail-ms-meta{grid-template-columns:64px minmax(0,1fr) 64px 24px 24px}
+body:has(:is(#v-proj,.editorial-page):not(.hidden)) #detail-panel .detail-ms-list .detail-ms-meta>button.ms-pin{grid-column:4}
+body:has(:is(#v-proj,.editorial-page):not(.hidden)) #detail-panel .detail-ms-list .detail-ms-meta>button:not(.ms-pin){grid-column:5}
+@media(max-width:480px){body:has(:is(#v-proj,.editorial-page):not(.hidden)) #detail-panel .detail-ms-create-grid{grid-template-columns:minmax(0,128px) minmax(0,1fr);column-gap:12px}body:has(:is(#v-proj,.editorial-page):not(.hidden)) #detail-panel .detail-ms-meta{grid-template-columns:52px minmax(0,1fr) 60px 22px;gap:4px}body:has(:is(#v-proj,.editorial-page):not(.hidden)) #detail-panel .detail-ms-list .detail-ms-meta{grid-template-columns:52px minmax(0,1fr) 60px 22px 22px}}
 
 /* One add entry; its draft uses the same two-line milestone layout. */
 body:has(:is(#v-proj,.editorial-page):not(.hidden)) #detail-panel .detail-ms-composer{margin-top:12px}
