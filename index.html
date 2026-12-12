@@ -8301,16 +8301,17 @@ function openBatchPlan(pids, batchId){
   }
   var moved = base ? [] : members.filter(function(p){ return p.batch && p.batch.id; });
   BATCH_DRAFT = {id: base ? base.id : 'b'+nextNumId(), isNew: !base, name: base ? base.name : '', due: due,
-    order: open.map(function(p){ return String(p.id); }), done: done.map(function(p){ return String(p.id); }), reflow: true,
+    order: open.map(function(p){ return String(p.id); }), done: done.map(function(p){ return String(p.id); }), reflow: true, syncEdate: true,
     moved: moved.map(function(p){ return '「'+p.name+'」原屬批次「'+(p.batch.name||'未命名')+'」'; })};
   var html = '<div class="bp-form flex flex-col gap-3 text-sm">'
     + '<div class="flex flex-wrap gap-3">'
     + '<label class="flex flex-col gap-1 flex-1 min-w-[160px]"><span class="text-xs text-slate-400">批次名稱</span><input id="bp-name" class="inp w-full" placeholder="例如：獨立遊戲 1 月批" value="'+esc(BATCH_DRAFT.name)+'" oninput="BATCH_DRAFT.name=this.value"></label>'
     + '<label class="flex flex-col gap-1"><span class="text-xs text-slate-400">承諾日 <span class="text-slate-600">（全部交件的日子）</span></span><input id="bp-due" type="date" class="inp" value="'+esc(due)+'" onchange="BATCH_DRAFT.due=this.value;batchPlanRender()"></label>'
     + '</div>'
-    + '<div class="text-[11px] text-slate-500">拖曳 ⠿ 或用 ↑ ↓ 調整製作順序（上面先做）。系統依各張的剩餘工時、每日容量與休假，從承諾日往回算出每張的開工日與內部目標日；目標日寫進該張最後一個未完成的階段（軟截止），前面的階段依工時比例重排。「迄」不變，釘選的節點不動。</div>'
+    + '<div class="text-[11px] text-slate-500">拖曳 ⠿ 或用 ↑ ↓ 調整製作順序（上面先做）。系統依各張的剩餘工時、每日容量與休假，從承諾日往回算出每張的開工日與內部目標日；目標日寫進該張最後一個未完成的階段（軟截止），前面的階段依工時比例重排。釘選的節點不動。</div>'
     + '<div id="bp-plan"></div>'
     + '<label class="flex items-center gap-2 text-xs text-slate-400"><input type="checkbox" id="bp-reflow" checked onchange="BATCH_DRAFT.reflow=this.checked;batchPlanRender()"> 同時重排階段日期（取消時只更新批次名稱、承諾日與順序）</label>'
+    + '<label class="flex items-center gap-2 text-xs text-slate-400"><input type="checkbox" id="bp-sync-edate" checked onchange="BATCH_DRAFT.syncEdate=this.checked;batchPlanRender()"> 同時把未完成任務的「迄」（合約截止日）改成承諾日</label>'
     + '</div>';
   openModal(base ? '批次：'+(base.name||'未命名') : '批次倒排', html, batchPlanCommit, base ? '儲存' : '建立批次');
   if(base){
@@ -8359,12 +8360,22 @@ function batchPlanRender(focusSel){
         }).join('')+'</div></details>'
       : '<div class="text-xs text-slate-500">階段日期不需要移動。</div>';
   }
+  var edCh = D.due && D.syncEdate ? batchEdateChanges(D) : [];
+  if(edCh.length){
+    chHtml += '<details class="bp-changes"><summary class="text-xs text-slate-400 cursor-pointer">將更新 '+edCh.length+' 張任務的「迄」</summary><div class="bp-ch-list">'+edCh.map(function(p){
+      return '<div class="bp-ch"><span class="bp-ch-name">'+esc(p.name)+' › 迄</span><span class="font-mono">'+(esc(p.edate)||'未定')+' → '+esc(D.due)+'</span></div>';
+    }).join('')+'</div></details>';
+  }
   var noteHtml = notes.concat(D.moved || []).map(function(t){ return '<div>· '+esc(t)+'</div>'; }).join('');
   if(D.moved && D.moved.length) noteHtml += '<div>· 原屬其他批次的任務會改到這一批。</div>';
   box.innerHTML = '<div class="flex flex-col gap-2">'+sum+(n ? '<ol class="bp-list" aria-label="製作順序">'+rowsHtml+'</ol>' : '')+doneHtml+chHtml
     + (noteHtml ? '<div class="bp-notes text-[11px] text-slate-500">'+noteHtml+'</div>' : '')+'</div>';
   batchBindDrag(box);
   if(focusSel){ var f = box.querySelector(focusSel); if(f && !f.disabled) f.focus(); else { var alt = box.querySelector(focusSel.replace(/\.bp-(up|down)$/, '')+' button:not([disabled])'); if(alt) alt.focus(); } }
+}
+// 承諾日同步到「迄」時要改的任務：只看這一批未完成、且「迄」跟承諾日不同的任務（只算不寫）
+function batchEdateChanges(D){
+  return D.order.map(_pByKey).filter(function(p){ return p && p.st !== 'done' && (p.edate||'') !== D.due; });
 }
 function batchMove(i, dir){
   var o = BATCH_DRAFT.order, j = i + dir; if(j < 0 || j >= o.length) return;
@@ -8396,7 +8407,8 @@ function batchPlanCommit(){
   if(!D.due){ showToast('請設定承諾日', 'amber'); var de = document.getElementById('bp-due'); if(de) de.focus(); return false; }
   if(!D.order.length && !D.done.length){ showToast('這一批沒有任務', 'amber'); return false; }
   var name = (D.name||'').trim() || ('批次 '+D.due);
-  var P = batchPlan(D.order, D.due), nCh = 0;
+  var P = batchPlan(D.order, D.due), nCh = 0, nEd = 0;
+  if(D.syncEdate) batchEdateChanges(D).forEach(function(p){ p.edate = D.due; nEd++; });
   if(D.reflow){
     P.rows.forEach(function(r){
       var c = batchRowChanges(r, P.start);
@@ -8409,7 +8421,7 @@ function batchPlanCommit(){
   keep.forEach(function(k, i){ var p = _pByKey(k); if(p) p.batch = {id:D.id, name:name, due:D.due, order:i+1}; });
   BATCH_DRAFT = null;
   save(); tagSelClear(); rerenderActive();
-  showToast((D.isNew ? '已建立批次「' : '已更新批次「')+name+'」'+(D.reflow ? '，更新 '+nCh+' 個階段日期' : ''));
+  showToast((D.isNew ? '已建立批次「' : '已更新批次「')+name+'」'+(D.reflow ? '，更新 '+nCh+' 個階段日期' : '')+(nEd ? '、'+nEd+' 張任務的「迄」' : ''));
   if(!P.ok && P.rows.length) setTimeout(function(){ showToast('⚠ 這批還需要 '+formatHrs(P.need)+'，承諾日前只有 '+formatHrs(P.avail)+'（或開工日已過）', 'amber'); }, 2300);
 }
 function batchDissolve(bid){
@@ -9020,6 +9032,9 @@ function _srcBox(arr, srcList, label, cap){
 function _jsq(s){ return esc(String(s)).replace(/'/g, "\\'"); }
 function setEstFilt(type, wtype){ _estFilt = {type:type||'', wtype:(type && wtype) || ''}; renderEstAcc(); }
 function toggleEstWt(key){ _estOpen[key] = !_estOpen[key]; renderEstAcc(); }
+// 樣本不足的工種列預設隱藏（只存在記憶體，重新整理後恢復隱藏）
+var _estShowThin = false;
+function toggleEstThin(){ _estShowThin = !_estShowThin; renderEstAcc(); }
 function _filtBtn(label, on, onclick){
   return '<button type="button" class="est-filt text-[11px] px-2.5 py-1 rounded border transition-colors '+(on ? 'bg-slate-700 text-slate-100 border-slate-600' : 'text-slate-400 border-slate-700 hover:text-slate-200')+'" aria-pressed="'+(on?'true':'false')+'" onclick="'+onclick+'">'+esc(label)+'</button>';
 }
@@ -9075,11 +9090,16 @@ function renderEstAccWt(){
     + '<div class="text-[11px] text-slate-400 px-1 mb-4">💡 '+advice+(ovNote ? '<span class="text-slate-500">（'+ovNote+'）</span>' : '')+'</div>';
 
   // ---- ② 工種列表 ----
+  // 樣本不足的列預設收起；篩選到單一工種時照常顯示
+  var thinK = _estFilt.wtype ? [] : rowsK.filter(function(k){ return estGroupStat(G[k].projs).n < EST_WT_MIN_N; });
+  var listK = (_estShowThin || !thinK.length) ? rowsK : rowsK.filter(function(k){ return thinK.indexOf(k) < 0; });
+  var thinBtn = thinK.length ? '<button type="button" class="est-thin-toggle text-[11px] text-slate-500 hover:text-slate-300 underline decoration-dotted px-1 py-2" aria-expanded="'+(_estShowThin?'true':'false')+'" onclick="toggleEstThin()">'+(_estShowThin ? '隱藏樣本不足的 '+thinK.length+' 個工種' : '顯示樣本不足的 '+thinK.length+' 個工種')+'</button>' : '';
   html += '<div class="flex items-center justify-between gap-2 mb-2 px-1"><span class="text-[10px] font-semibold text-slate-500 uppercase tracking-wider flex items-center">依業務類型 × 工種'+infoTip('估時的單位是「業務類型 × 工種」，不跨業務類型合併。粗體為平均，次行為中位數與範圍（×N 為案件數），點數字可查看組成並排除個別任務。偏差＝每案「實際÷預估」的中位數。少於 '+EST_WT_MIN_N+' 件已結案時標示樣本不足，改用業務類型整體的係數。外包／轉包、計時制、常態任務與手動排除的任務不計入。點列名可展開各階段預估與實際。')+'</span>'
     + (hiddenTypeCount ? '<button type="button" class="text-[10px] text-slate-500 hover:text-slate-300 underline decoration-dotted normal-case" onclick="showAllTypes()">顯示已隱藏的 '+hiddenTypeCount+' 個業務類型</button>' : '') + '</div>';
   html += '<div class="est-wt-list border-t border-slate-800/60 mb-4">'
     + '<div class="est-wt-head hidden sm:grid grid-cols-[minmax(0,1.6fr)_1fr_1fr_4.5rem] gap-x-3 px-1 py-1.5 text-[10px] text-slate-500 border-b border-slate-800/60"><span>業務類型 › 工種</span><span>預估</span><span>實際</span><span>偏差</span></div>'
-    + (rowsK.length ? rowsK.map(function(k){ return estWtRowHtml(G[k], typeStatOf(G[k].type), hideP); }).join('') : '<div class="text-[11px] text-slate-600 px-1 py-2">沒有可顯示的工種</div>')
+    + (listK.length ? listK.map(function(k){ return estWtRowHtml(G[k], typeStatOf(G[k].type), hideP); }).join('') : (thinK.length ? '' : '<div class="text-[11px] text-slate-600 px-1 py-2">沒有可顯示的工種</div>'))
+    + thinBtn
     + '</div>';
 
   // ---- ③ 同名工種比較（有同名時才出現）----
