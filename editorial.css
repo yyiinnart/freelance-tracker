@@ -112,8 +112,8 @@ body:has(:is(#v-proj,.editorial-page):not(.hidden)) #detail-content :is(.border-
 body:has(:is(#v-proj,.editorial-page):not(.hidden)) #detail-panel .tk-chip{background:transparent;color:var(--ed-muted);border-color:var(--ed-rule)}
 body:has(:is(#v-proj,.editorial-page):not(.hidden)) #detail-panel .tk-chip:hover{background:var(--ed-hover);color:var(--ed-text);border-color:var(--ed-accent)}
 
-/* Quiet inline editing on desktop; borders return on hover or keyboard focus. */
-@media(hover:hover) and (pointer:fine){
+/* Quiet inline editing on every device (touch follows desktop, per user 2026-12-13); borders return on hover or focus while editing. */
+@media all{
  body:has(:is(#v-proj,.editorial-page):not(.hidden)) #detail-panel :is(input[onchange]:not([type="checkbox"]):not([type="radio"]),select[onchange]:not(#dt-ms-name),.tag-dd-btn){background:transparent;border-color:transparent;box-shadow:none}
  body:has(:is(#v-proj,.editorial-page):not(.hidden)) #detail-panel :is(input[onchange]:not([type="checkbox"]):not([type="radio"]),select[onchange]:not(#dt-ms-name),.tag-dd-btn):is(:hover,:focus,:focus-visible){background:var(--dp-field);border-color:var(--ed-rule);filter:none}
  body:has(:is(#v-proj,.editorial-page):not(.hidden)) #detail-content div.border:has(>#dt-notes),
@@ -125,7 +125,7 @@ body:has(:is(#v-proj,.editorial-page):not(.hidden)) #detail-panel .tk-chip:hover
 }
 
 /* New milestone inputs retain a quiet baseline until the user interacts. */
-@media(hover:hover) and (pointer:fine){
+@media all{
  body:has(:is(#v-proj,.editorial-page):not(.hidden)) #detail-panel :is(#dt-ms-name,#dt-ms-note,#dt-ms-est,#dt-ms-date){background:transparent;border-color:transparent;border-bottom-color:var(--ed-rule);border-radius:0;box-shadow:none}
  body:has(:is(#v-proj,.editorial-page):not(.hidden)) #detail-panel :is(#dt-ms-name,#dt-ms-note,#dt-ms-est,#dt-ms-date):is(:hover,:focus,:focus-visible){background:var(--dp-field);border-color:var(--ed-rule);border-radius:5px}
 }
