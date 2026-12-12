@@ -706,6 +706,13 @@ html[data-mod-off~="batch"] [data-mod="batch"]{display:none !important;}
                 <option value="resell">轉包</option>
               </select>
             </div>
+            <div class="flex flex-col gap-1.5" id="pj-kind-wrap">
+              <label class="text-xs font-medium text-slate-400" for="pj-kind">任務型態</label>
+              <select id="pj-kind" class="inp" title="一般任務照預估工時與階段截止日排程；常態任務（監修、雜務）沒有終點，改從每日容量扣除每週保留">
+                <option value="normal">一般任務</option>
+                <option value="recurring">常態任務（監修、雜務）</option>
+              </select>
+            </div>
             <div class="flex flex-col gap-1.5">
               <label class="text-xs font-medium text-slate-400">標籤管理</label>
               <div id="pj-tag-dd" class="tag-dd w-full"></div>
@@ -736,6 +743,10 @@ html[data-mod-off~="batch"] [data-mod="batch"]{display:none !important;}
               <div class="flex items-center gap-2 mt-1">
                 <input type="checkbox" id="pj-nb" class="w-4 h-4 accent-blue-500" onchange="toggleNonBillable('pj')">
                 <label for="pj-nb" class="text-xs text-slate-400 select-none cursor-pointer">此任務不計酬勞</label>
+              </div>
+              <div class="flex items-center gap-2">
+                <input type="checkbox" id="pj-estex" class="w-4 h-4 accent-blue-500">
+                <label for="pj-estex" class="text-xs text-slate-400 select-none cursor-pointer" title="勾選後，這張卡不計入估時準確度、AI 估時模板、排程的歷史暫估與「套用中位數」（例如練習作、特殊案件）。工時與金額照常計算。">不計入估時統計</label>
               </div>
             </div>
             <div id="wrap-hrate" class="flex flex-col gap-1.5" style="display:none;">
@@ -4026,6 +4037,9 @@ function toggleExecMode(px) {
   var el = document.getElementById(px + '-exec');
   var wrap = document.getElementById(px + '-vendor-wrap');
   if (el && wrap) wrap.style.display = (el.value === 'self') ? 'none' : 'block';
+  // 任務型態只對自行執行的任務有意義（外包、轉包不參與排程）
+  var kw = document.getElementById(px + '-kind-wrap');
+  if (el && kw) kw.style.display = (el.value === 'self') ? '' : 'none';
 }
 
 function syncSel(){
@@ -5472,6 +5486,10 @@ function addProj(){
         upstreamReceived:false,
     deliverySt:'wip'
   };
+  var kindEl = document.getElementById('pj-kind');
+  if(kindEl && kindEl.value === 'recurring' && np.execMode === 'self') np.recurring = true;
+  var exEl = document.getElementById('pj-estex');
+  if(exEl && exEl.checked) np.estExclude = true;
   var npCat = CATS.find(function(c){ return c.id === np.type; });
   var wtSel = document.getElementById('pj-wtype');
   if(wtSel && wtypeIn(npCat, wtSel.value)) np.wtype = wtSel.value;
@@ -5491,6 +5509,8 @@ function addProj(){
   toggleExecMode('pj');
   var nbEl=document.getElementById('pj-nb');
   if(nbEl){nbEl.checked=false;toggleNonBillable('pj');}
+  var kindRs=document.getElementById('pj-kind'); if(kindRs) kindRs.value='normal';
+  var exRs=document.getElementById('pj-estex'); if(exRs) exRs.checked=false;
   var bcEl=document.getElementById('pj-budgetCur');
   if(bcEl) syncTaskCur('pj', bcEl.value||'TWD');
 }
@@ -5728,6 +5748,11 @@ function editProj(id) {
       <div><label class="text-xs font-semibold text-slate-500 block mb-1">狀態</label><select id="ep-st" class="inp"><option value="active" ${p.st==='active'?'selected':''}>進行中</option><option value="done" ${p.st==='done'?'selected':''}>已完成</option><option value="paused" ${p.st==='paused'?'selected':''}>暫停</option></select></div>
     </div>
 
+    <div class="grid grid-cols-2 gap-3">
+      <div id="ep-kind-wrap" style="display:${(p.execMode||'self')==='self'?'':'none'}"><label class="text-xs font-semibold text-slate-500 block mb-1" for="ep-kind">任務型態</label><select id="ep-kind" class="inp" title="一般任務照預估工時與階段截止日排程；常態任務（監修、雜務）沒有終點，改從每日容量扣除每週保留"><option value="normal" ${isRecurring(p)?'':'selected'}>一般任務</option><option value="recurring" ${isRecurring(p)?'selected':''}>常態任務</option></select></div>
+      <div><label class="text-xs font-semibold text-slate-500 mb-1 flex items-center">估時統計${infoTip('勾選後，這張卡不計入估時準確度、AI 估時模板、排程的歷史暫估與「套用中位數」（例如練習作、特殊案件）。工時與金額照常計算。')}</label><label class="flex items-center gap-2 text-xs text-slate-400 select-none cursor-pointer py-2"><input type="checkbox" id="ep-estex" class="accent-blue-500" ${p.estExclude?'checked':''}>不計入</label></div>
+    </div>
+
     <div id="ep-vendor-wrap" class="bg-slate-800/40 border border-slate-700/50 rounded-lg p-3" style="display:${(p.execMode&&p.execMode!=='self')?'block':'none'}">
       <div class="text-[10px] font-semibold text-amber-400/80 uppercase tracking-wider mb-2">▸ 外包/轉包設定</div>
       <div class="flex flex-col gap-2">
@@ -5807,6 +5832,10 @@ function editProj(id) {
       p.vendorName='';p.vendorId='';p.vendorCost=0;p.vendorPaid=false;p.upstreamReceived=false;p.deliverySt='wip';
     }
 
+    // 任務型態：與目前狀態不同才寫入，維持「未設定時依每週保留判斷」的舊行為
+    var kindSel=document.getElementById('ep-kind');
+    if(kindSel && p.execMode==='self'){ var wantRec=kindSel.value==='recurring'; if(wantRec!==isRecurring(p)) p.recurring=wantRec; }
+    if(document.getElementById('ep-estex').checked) p.estExclude=true; else delete p.estExclude;
     p.sdate=document.getElementById('ep-sdate').value;p.edate=document.getElementById('ep-edate').value;
     if(TAGS.length)p.tags=getCheckedTags('ep');
     // 新選了工種且任務還沒有階段：自動帶入模板（已有階段不覆蓋）
@@ -5934,7 +5963,6 @@ function openDetail(id){
   var sortedLogDates = Object.keys(logsByDate).sort((a,b)=>b.localeCompare(a));
 
   var catOpts = CATS.map(c => `<option value="${c.id}" class="bg-slate-900 text-slate-200" ${p.type===c.id?'selected':''}>${esc(c.name)}</option>`).join('');
-  var grpOpts = '<option value="" class="bg-slate-900 text-slate-200">無群組</option>' + GRPS.filter(g=>g.st!=='done'||p.gid===g.id).map(g => `<option value="${g.id}" class="bg-slate-900 text-slate-200" ${p.gid===g.id?'selected':''}>${esc(g.name)}${g.st==='done'?'（已完成）':''}</option>`).join('');
 
   var stCol = p.st==='active'?'text-teal-400 border-teal-900/50 bg-teal-950/30' : p.st==='done'?'text-blue-400 border-blue-900/50 bg-blue-950/30' : 'text-slate-400 border-slate-700/50 bg-slate-800/30';
 
@@ -5981,10 +6009,18 @@ function openDetail(id){
           </select>
         </div>
         <div>
-          <label class="text-[10px] text-slate-500 mb-1 block">類型</label>
-          <select class="detail-type outline-none cursor-pointer rounded-md px-2 py-1 text-xs border border-blue-900/50 bg-blue-950/30 text-blue-400 hover:brightness-125 transition-colors -ml-1" onchange="updateProjField(${id}, 'type', this.value)">
+          <label class="text-[10px] text-slate-500 mb-1 flex items-center">${(catWtypes(catById(p.type)).length||projWtype(p))?'類型 › 工種'+infoTip(wtypeTipText(catById(p.type), projWtype(p)), true):'類型'}</label>
+          <div class="flex flex-wrap items-center gap-1 min-w-0">
+          <select class="detail-type outline-none cursor-pointer rounded-md px-2 py-1 text-xs border border-blue-900/50 bg-blue-950/30 text-blue-400 hover:brightness-125 transition-colors -ml-1 flex-shrink-0" onchange="updateProjField(${id}, 'type', this.value)">
             ${catOpts}
           </select>
+          ${(function(){
+            // 工種：業務類型底下有工種（或這張卡已指定）才顯示，接在類型後面
+            var wc=catById(p.type), wt=projWtype(p);
+            if(!catWtypes(wc).length && !wt) return '';
+            return `<span class="text-slate-600" aria-hidden="true">›</span><select class="detail-wtype bg-transparent outline-none hover:bg-slate-800/60 border border-transparent hover:border-slate-700 rounded px-1 py-0.5 cursor-pointer transition-colors text-slate-300 text-xs min-w-[6.5rem] flex-1 max-w-[10rem]" aria-label="工種" onchange="updateProjField(${id}, 'wtype', this.value)">${wtypeOptionsHtml(wc, wt?wt.id:'')}</select>`;
+          })()}
+          </div>
         </div>
 
         <div>
@@ -6002,25 +6038,30 @@ function openDetail(id){
             <input type="number" class="bg-transparent outline-none w-16 hover:bg-slate-800/60 border border-transparent hover:border-slate-700 rounded px-1 py-0.5 text-slate-200 transition-colors font-medium" value="${p.budget}" onchange="updateProjField(${id}, 'budget', this.value)">
             <span class="text-slate-500 text-[10px]">${cur}</span>
           </div>
+          ${(function(){
+            // 計畫時薪：合約總額 ÷ 預估工時，開工前就先算，低於目標時薪即警示
+            var pi = planRateInfo(p);
+            if(!pi) return '';
+            var col = pi.level==='bad' ? 'text-rose-400' : (pi.level==='warn' ? 'text-amber-400' : 'text-emerald-400/90');
+            var tip = '計畫時薪 ＝ 合約總額 ÷ 預估工時，換算 TWD。這是報價當下就決定的效率，與實際投入無關。'
+              + (pi.level!=='ok' ? '達標：預估 ≤ '+pi.maxHrs+'h 或報價 ≥ NT$ '+pi.minFeeTWD.toLocaleString() : '');
+            return '<div class="detail-plan-rate text-[10px] text-slate-500 mt-1.5 cursor-help" title="'+esc(tip)+'">計畫時薪 <span class="'+col+' font-medium">'+(pi.level==='ok'?'✓':'⚠')+' '+pi.rate.toLocaleString()+'/h</span> <span class="text-slate-600">目標 '+pi.target.toLocaleString()+'</span></div>';
+          })()}
         </div>
       </div>
+      ${(function(){
+        // 非預設的任務設定才顯示（在編輯任務視窗修改）
+        var selfX = !(p.execMode==='outsource'||p.execMode==='resell'), fl = [];
+        if(selfX && isRecurring(p)) fl.push('常態任務');
+        if(p.estExclude) fl.push('不計入估時');
+        if(!fl.length) return '';
+        return '<div class="detail-flags flex flex-wrap items-center gap-1.5 -mt-3 mb-4 px-1 text-[11px]">'
+          + fl.map(function(t){ return '<span class="px-2 py-0.5 rounded bg-slate-800/60 text-slate-400">'+t+'</span>'; }).join('')
+          + '<button type="button" class="text-sky-400 hover:text-sky-300 underline decoration-dotted ml-1" onclick="editProj('+id+')" title="在編輯任務視窗修改任務型態與估時統計">編輯</button></div>';
+      })()}
 
       <div class="detail-attributes bg-slate-800/20 border border-slate-700/50 rounded-lg p-3.5 mb-6">
         <div class="grid grid-cols-[60px_1fr] gap-y-2.5 text-xs items-center px-1">
-          ${(function(){
-            // 工種：業務類型底下有工種（或這張卡已指定）才顯示
-            var wc=catById(p.type), wt=projWtype(p);
-            if(!catWtypes(wc).length && !wt) return '';
-            return `<div class="text-slate-500 flex items-center">工種${infoTip(wtypeTipText(wc, wt))}</div>
-          <div class="-ml-1.5 flex items-center gap-2 flex-wrap">
-            <select class="detail-wtype bg-transparent outline-none hover:bg-slate-800/60 border border-transparent hover:border-slate-700 rounded px-1.5 py-0.5 cursor-pointer transition-colors text-slate-300 w-auto" aria-label="工種" onchange="updateProjField(${id}, 'wtype', this.value)">${wtypeOptionsHtml(wc, wt?wt.id:'')}</select>
-          </div>`;
-          })()}
-          <div class="text-slate-500" data-mod="grp">專案群組</div>
-          <div class="-ml-1.5" data-mod="grp">
-            <select class="bg-transparent outline-none hover:bg-slate-800/60 border border-transparent hover:border-slate-700 rounded px-1.5 py-0.5 cursor-pointer transition-colors text-slate-300 w-auto" onchange="updateProjField(${id}, 'gid', this.value)">${grpOpts}</select>
-          </div>
-          
           <div class="text-slate-500">起訖日期</div>
           <div class="flex items-center gap-1.5 text-slate-400 -ml-1.5">
             <input type="date" class="bg-transparent outline-none hover:bg-slate-800/60 border border-transparent hover:border-slate-700 rounded px-1.5 py-0.5 cursor-pointer w-[110px] transition-colors" value="${p.sdate||''}" onchange="updateProjField(${id}, 'sdate', this.value)">
@@ -6033,16 +6074,6 @@ function openDetail(id){
             var selfExec = !(p.execMode==='outsource'||p.execMode==='resell');
             var rec = selfExec && isRecurring(p);
             var out = '';
-            // ---- 任務型態：一般／常態 二選一（委外、轉包不參與排程，不顯示）----
-            if(selfExec){
-              var segBtn = function(kind, label, on, tip){
-                return `<button type="button" title="${tip}" onclick="setTaskKind(${id}, '${kind}')" class="px-2.5 py-0.5 text-[11px] transition-colors ${on?'bg-slate-700 text-slate-100':'text-slate-500 hover:text-slate-300'}">${label}</button>`;
-              };
-              out += `<div class="text-slate-500">任務型態</div>
-          <div class="-ml-1.5">
-            <div class="inline-flex rounded border border-slate-700 overflow-hidden">${segBtn('normal','一般任務',!rec,'照預估工時與階段截止日排程')}${segBtn('recurring','常態任務',rec,'沒有終點的工作（監修、雜務）：改從每日容量扣除每週保留，只在起訖日期間生效；預估與階段不進排程')}</div>
-          </div>`;
-            }
             // ---- 預估工時：一般任務照常；常態任務只在計件/計價時顯示，標示為計價用 ----
             if(!rec){
               var estNote;
@@ -6054,21 +6085,20 @@ function openDetail(id){
                 var tip='未填預估工時的影響：1. 排程試算'+(!selfExec?'不適用（委外／轉包）':(provOk?'暫以「'+pe.src+'」'+pe.n+' 件已結案任務的實際工時中位數 '+formatHrs(pe.est)+' 排入，可能與實際落差很大':(p.edate?'無法暫估（已結案樣本不足，或已投入超過中位數），不會排進日曆':'需有截止日才能暫估，目前不參與試算')))+'；'+(p.bill!=='hourly'?'2. 每月產值只能按時數平均分攤，之後每登一筆新工時，過去月份的產值數字都會跟著重算。補填後以預估與實際工時取較大值暫估，歷史仍會隨超時重算。':'');
                 estNote = `<span class="text-[10px] text-red-400/90 ml-1 cursor-help" title="${esc(tip)}">⚠ 尚未填寫${provOk?'（排程暫估 ≈'+formatHrs(pe.est)+'）':''} ⓘ</span>`;
               }
-              out += `<div class="text-slate-500">預估工時</div>
-          <div class="flex items-center gap-1 text-slate-400 -ml-1.5">
+              // 同工種基準：同「類型 × 工種」已結案任務通常花多少時間（樣本不足不顯示），取整到小時
+              var wb = p.st !== 'done' ? estBaselineFor(p, estWtGroups(), {}) : null, wbHtml = '';
+              if(wb){
+                var wbFlag = '';
+                if((+p.hrs||0) > wb.hi + 0.05) wbFlag = '⚠ 已超過通常';
+                else if((+p.estHrs||0) > 0 && p.estHrs < wb.lo - 0.05) wbFlag = '⚠ 預估偏低';
+                wbHtml = '<div class="det-wt-base text-[10px] text-slate-500 mt-0.5 px-1.5 cursor-help" title="'+esc(wb.name+' 已結案 '+wb.n+' 件的實際工時 '+wb.range+'（中位 '+formatHrs(wb.med)+'）；4 件以上取中間一半的範圍')+'">同工種通常 '+_hRng(wb.lo, wb.hi)+'（中位 '+Math.round(wb.med)+'h）'+(wbFlag ? ' <span class="text-amber-400">'+wbFlag+'</span>' : '')+'</div>';
+              }
+              out += `<div class="text-slate-500${wbHtml?' self-start pt-1':''}">預估工時</div>
+          <div class="-ml-1.5"><div class="flex items-center gap-1 text-slate-400">
             <input type="number" min="0" step="0.5" class="bg-transparent outline-none hover:bg-slate-800/60 border border-transparent hover:border-slate-700 rounded px-1.5 py-0.5 w-16 transition-colors text-slate-300" value="${p.estHrs||''}" placeholder="—" onchange="updateProjField(${id}, 'estHrs', this.value)">
             <span class="text-slate-600 text-[10px]">h</span>
             ${estNote}
-          </div>`;
-              // 同工種基準：同「類型 × 工種」已結案任務通常花多少時間（樣本不足不顯示）
-              var wb = p.st !== 'done' ? estBaselineFor(p, estWtGroups(), {}) : null;
-              if(wb){
-                var wbWarn = [];
-                if((+p.estHrs||0) > 0 && p.estHrs < wb.lo - 0.05) wbWarn.push('預估 '+formatHrs(p.estHrs)+' 低於通常範圍');
-                if((+p.hrs||0) > wb.hi + 0.05) wbWarn.push('已投入 '+formatHrs(p.hrs)+'，超過通常範圍');
-                out += `<div class="text-slate-500 cursor-help" title="同業務類型、同工種已結案任務的實際工時（${wb.n} 件）；4 件以上取中間一半的範圍">同工種</div>
-          <div class="det-wt-base text-[11px] text-slate-400 leading-relaxed">${esc(wb.name)} 通常 ${esc(wb.range)}<span class="text-slate-600">（中位 ${formatHrs(wb.med)}，${wb.n} 件）</span>${wbWarn.map(function(t){ return '<span class="block text-amber-400">⚠ '+esc(t)+'</span>'; }).join('')}${wb.phases.map(function(x){ return '<span class="block'+(x.over ? ' text-amber-400' : ' text-slate-500')+'">◇ '+esc(x.label)+'已用 '+formatHrs(x.used)+'，通常 '+esc(x.range)+'</span>'; }).join('')}</div>`;
-              }
+          </div>${wbHtml}</div>`;
             } else {
               if(p.bill!=='hourly'){
                 out += `<div class="text-slate-500 cursor-help" title="選填，只用於計畫時薪與產值分攤，不進排程">總時數</div>
@@ -6091,26 +6121,7 @@ function openDetail(id){
             return out;
           })()}
 
-          ${(function(){
-            // 計畫時薪：合約總額 ÷ 預估工時，開工前就先算，低於目標時薪即警示
-            var pi = planRateInfo(p);
-            if(!pi) return '';
-            var col = pi.level==='bad' ? 'text-rose-400' : (pi.level==='warn' ? 'text-amber-400' : 'text-emerald-400/90');
-            var icon = pi.level==='ok' ? '✓' : '⚠';
-            var body = '<span class="'+col+' font-medium">'+icon+' NT$ '+pi.rate.toLocaleString()+' /h</span>'
-              + '<span class="text-slate-600 ml-1.5">目標 '+pi.target.toLocaleString()+'</span>';
-            if(pi.level!=='ok'){
-              body += '<div class="text-[10px] text-slate-500 mt-1">達標：預估 ≤ <span class="text-slate-300">'+pi.maxHrs+'h</span> 或報價 ≥ <span class="text-slate-300">NT$ '+pi.minFeeTWD.toLocaleString()+'</span></div>';
-            }
-            return '<div class="text-slate-500">計畫時薪</div><div class="text-xs -ml-1.5" title="合約總額 ÷ 預估工時，換算 TWD。這是報價當下就決定的效率，與實際投入無關。">'+body+'</div>';
-          })()}
-
-          <div class="text-slate-500">估時統計</div>
-          <div class="-ml-1.5 flex items-center gap-1">
-            <label class="detail-est-exclude inline-flex items-center gap-1.5 px-1.5 py-0.5 cursor-pointer select-none ${p.estExclude?'text-amber-400':'text-slate-400'}"><input type="checkbox" class="accent-slate-500 w-3.5 h-3.5 cursor-pointer" ${p.estExclude?'checked':''} onchange="updateProjField(${id}, 'estExclude', this.checked)">不計入</label>${infoTip('勾選後，這張卡不計入估時準確度、AI 估時模板、排程的歷史暫估與「設為模板預設」（例如練習作、特殊案件）。工時與金額照常計算。')}
-          </div>
-
-          <div class="text-slate-500">標籤設定</div>
+          <div class="text-slate-500">標籤</div>
           <div class="-ml-1.5">
             <div id="dt-tag-dd" class="tag-dd"></div>
           </div>
@@ -6249,6 +6260,7 @@ function openDetail(id){
                 <input type="date" class="bg-transparent hover:bg-slate-900/50 border border-transparent hover:border-slate-700 rounded px-1.5 py-1 text-xs outline-none ${msAfterEdate(p).indexOf(m)!==-1?'text-rose-400 ms-after-edate':(m.done?'text-slate-500':'text-slate-400')} transition-colors" value="${m.date||''}" data-msf="date" onchange="editMS(${id},${i},this)"${msAfterEdate(p).indexOf(m)!==-1?` title="晚於${esc(msLimit(p).label)} ${esc(msLimit(p).date)}" aria-invalid="true"`:''}>
                 <button class="text-slate-600 hover:text-red-400 px-1" onclick="delMS(${id},${i})">✕</button>
               </div>
+              ${msUsageHtml(p, m, i)}
             </div>
           `).join('')}
 
@@ -9129,6 +9141,27 @@ function renderEstAccWt(){
 }
 // 工種列的欄位：工種／件數／實際中位／偏差／模板（窄版：名稱與模板各佔一整行）
 var EST_ROW_GRID = 'grid grid-cols-3 sm:grid-cols-[minmax(0,1.5fr)_3rem_5.5rem_3.5rem_minmax(0,1.7fr)] gap-x-3 gap-y-1 items-center';
+// 取整到小時的範圍：「21–38h」
+function _hRng(lo, hi){ var a = Math.round(lo), b = Math.round(hi); return (a === b ? a : a+'–'+b) + 'h'; }
+// 詳情面板階段列：同工種在這個階段通常花多少（已投入、未完成的階段；每階段樣本至少 EST_WT_MIN_N 件）
+var _msUsage = null;
+function msUsageHtml(p, m, i){
+  if(i === 0 || !_msUsage || _msUsage.pid !== p.id){
+    var map = {}, base = p.st !== 'done' ? estBaselineFor(p, estWtGroups(), {}) : null;
+    if(base){
+      var seen = {};
+      (p.milestones||[]).forEach(function(x, j){
+        if(!x || x.done) return;
+        var k = phaseStatKey(x.name); if(seen[k]) return;
+        var ph = base.phases.filter(function(y){ return y.k === k; })[0];
+        if(ph){ map[j] = ph; seen[k] = 1; }
+      });
+    }
+    _msUsage = {pid:p.id, map:map};
+  }
+  var ph = _msUsage.map[i]; if(!ph) return '';
+  return '<div class="detail-ms-usage basis-full text-[10px] pl-[26px] cursor-help '+(ph.over ? 'text-amber-400' : 'text-slate-500')+'" title="'+esc('同工種已結案任務在「'+ph.label+'」的實際工時 '+ph.range)+'">'+(ph.over ? '⚠ ' : '')+'已用 '+formatHrs(ph.used)+' · 同工種通常 '+_hRng(ph.lo, ph.hi)+'</div>';
+}
 function estAllNonBill(G){ return G.projs.length > 0 && G.projs.every(function(p){ return p.nonBillable; }); }
 // 折疊區（狀態只存在記憶體）
 var _estFold = {};
@@ -9242,7 +9275,7 @@ function estBaselineFor(p, W, cache){
   estPhaseKeysOrdered(Object.keys(used), agg.miscKey).forEach(function(k){
     if(k === agg.miscKey || !(used[k] > 0) || estPhaseDone(p, k)) return;
     var b = agg.byPhase[k]; if(!b || b.actArr.length < EST_WT_MIN_N) return;
-    phases.push({label:b.label, used:used[k], range:estRangeTxt(b.actArr), over:used[k] > estRangeHi(b.actArr)});
+    phases.push({k:k, label:b.label, used:used[k], range:estRangeTxt(b.actArr), lo:estRangeLo(b.actArr), hi:estRangeHi(b.actArr), over:used[k] > estRangeHi(b.actArr)});
   });
   return {name:wt.name, med:_median(S.actArr), range:estRangeTxt(S.actArr), lo:estRangeLo(S.actArr), hi:estRangeHi(S.actArr), n:S.n, phases:phases};
 }
@@ -12253,12 +12286,6 @@ function isRecurring(p){
   if(p.recurring === true) return true;
   if(p.recurring === false) return false;
   return (+p.reserveWk||0) > 0;
-}
-function setTaskKind(pid, kind){
-  var p = pBy(pid); if(!p) return;
-  p.recurring = (kind === 'recurring');
-  save();
-  rerenderActive();
 }
 function schedReserveTasks(){
   return PJ.filter(function(p){
