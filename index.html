@@ -2940,7 +2940,8 @@ function forceCloudSave() {
 var _saveAfterReady = false;
 // 隨雲端同步、匯出匯入的設定鍵（localStorage 的 ft_ 前綴省略）。雲端存檔、離開頁面時的 beacon、匯出、雲端讀取、匯入共用這一份。
 // 只列跨裝置共用的設定；計時、收合狀態、雲端網址與權杖等僅本機的鍵不放進來。
-var CFG_SYNC_KEYS = ['wmode','modules','trate','dl_crit','wtarget','track_limit','show_tracks','show_hints','dash_cfg','unify_cur','ai_note','aix_tpls','aix_shared','phases','phase_hidden','estacc_hide_phases','estacc_hide_types','tk_hide','xp_tpl','focus_cfg'];
+var CFG_SYNC_KEYS = ['wmode','modules','trate','dl_crit','wtarget','track_limit','show_tracks','show_hints','dash_cfg','unify_cur','ai_note','aix_tpls','aix_shared','phases','phase_hidden','estacc_hide_phases','estacc_hide_types','tk_hide','xp_tpl','focus_cfg',
+  'day_cap','off_hour','ot_tail','attn_thresh']; // 排程設定：每日容量、下班時間、超時收尾時數、需關注門檻
 function cfgPack(){
   var cfg = {};
   CFG_SYNC_KEYS.forEach(function(k){ cfg[k] = localStorage.getItem('ft_'+k); });
@@ -3020,6 +3021,7 @@ function applyCloudData(cd){
   applyWorkMode();
   applyHintVisibility();
   applyUnifyCurUI();
+  applySchedCfgUI();
   applyDashPanels();
   rPhaseList();
   refreshPhaseDatalist();
@@ -3250,6 +3252,7 @@ function importJSON(e){
         applyWorkMode();
         applyHintVisibility();
         applyUnifyCurUI();
+        applySchedCfgUI();
         applyDashPanels();
         rPhaseList();
         refreshPhaseDatalist();
@@ -12096,6 +12099,7 @@ function saveDayCap(){
   var v = parseFloat(document.getElementById('sched-day-cap').value) || 8;
   localStorage.setItem('ft_day_cap', v);
   renderCal();
+  save(); // 隨雲端同步
 }
 // 下班時間（0–23 整點）：過了這個鐘點，排程試算就從「明天」起算，今天不再排，避免誤導隔天工作量。預設 19。
 function getOffHour(){
@@ -12108,6 +12112,7 @@ function saveOffHour(val){
   if(n > 23) n = 23;
   localStorage.setItem('ft_off_hour', n);
   renderCal();
+  save(); // 隨雲端同步
 }
 // 超時收尾暫排時數：進行中任務已投入 ≥ 預估、卻還沒完成時，暫排的收尾工時（0 = 不暫排）。預設 2。
 function getOtTail(){
@@ -12123,6 +12128,7 @@ function saveOtTail(val){
   n = Math.round(n*2)/2;
   localStorage.setItem('ft_ot_tail', n);
   renderCal();
+  save(); // 隨雲端同步
 }
 // 試算列表「需關注」門檻：餘裕 ≤ N 工作天（含來不及）預設展開，其餘摺疊。預設 2。
 function getAttnThresh(){
@@ -12134,6 +12140,12 @@ function saveAttnThresh(val){
   if(isNaN(n) || n < 0) n = 0;
   localStorage.setItem('ft_attn_thresh', n);
   renderCal();
+  save(); // 隨雲端同步
+}
+// 雲端讀取、匯入後：更新設定頁的下班時間與超時收尾欄位（每日容量與需關注門檻由 renderSched 更新）
+function applySchedCfgUI(){
+  var ohEl = document.getElementById('cfg-off-hour'); if(ohEl) ohEl.value = getOffHour();
+  var otEl = document.getElementById('cfg-ot-tail'); if(otEl) otEl.value = getOtTail();
 }
 var SCHED_OT = 0; // 全域趕工加班(每工作日額外時數)，僅記憶體，重新整理即清空
 function setSchedOT(v){
