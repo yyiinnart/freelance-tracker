@@ -7903,6 +7903,12 @@ function _median(arr){
   var m = Math.floor(a.length/2);
   return a.length%2 ? a[m] : (a[m-1]+a[m])/2;
 }
+// 估時偏差：每案「實際 ÷ 預估」後取中位數，避免被大案主導。pairs = [{e:預估, a:實際}]；
+// 只取預估與實際都 > 0 的案件，沒有可比的案件回傳 null。
+function estDevMedian(pairs){
+  var rs = (pairs||[]).filter(function(x){ return (+x.e||0) > 0 && (+x.a||0) > 0; }).map(function(x){ return x.a / x.e; });
+  return rs.length ? {r:_median(rs), n:rs.length} : null;
+}
 // 把一格的平均/中位/範圍組成顯示：平均(粗) ＋ 次行「中位 X · 範圍 a–b · ×N」
 function _statCell(arr){
   if(!arr || !arr.length) return '—';
@@ -7959,8 +7965,15 @@ function showEstAccSrc(idx){
 }
 
 // 階段估時回測的彙整（分析頁「各階段估時回測」與 AI 估時模板共用，數字同源）
-// 回傳 {byPhase, miscKey, anyPhaseData}；byPhase[nk] = {norm,label,estArr,actArr,estSrc,actSrc,miscFrom?}
-function estPhaseAgg(doneAll){
+// 回傳 {byPhase, miscKey, anyPhaseData}；byPhase[nk] = {norm,label,estArr,actArr,estSrc,actSrc,pairs,miscFrom?}
+// 計入單位是「已完成的階段」：已結案任務照舊全部計入；進行中／暫停中的任務，
+// 只計入同名（同統計鍵）節點全部打勾的階段。pairs 為每案每階段的 {e,a}，供偏差中位數使用。
+function estPhaseDone(p, nk){
+  if(p.st === 'done') return true;
+  var ms = (p.milestones||[]).filter(function(m){ return m && m.name && phaseStatKey(m.name) === nk; });
+  return ms.length > 0 && ms.every(function(m){ return !!m.done; });
+}
+function estPhaseAgg(projs){
   var byPhase = {};
   var anyPhaseData = false;
   // 彙整鍵改用 phaseStatKey()：正式名單各自成列，雜事與所有未歸類名稱一律折成單一「雜事」列，
@@ -7969,17 +7982,18 @@ function estPhaseAgg(doneAll){
   var miscRaw = {}; // 折進雜事的原始名稱，供該列註腳顯示
   function phaseBucket(raw){
     var nk = phaseStatKey(raw);
-    if(!byPhase[nk]) byPhase[nk] = { norm:nk, label:(nk===miscKey?MISC_PHASE:String(raw)), estArr:[], actArr:[], estSrc:[], actSrc:[] };
+    if(!byPhase[nk]) byPhase[nk] = { norm:nk, label:(nk===miscKey?MISC_PHASE:String(raw)), estArr:[], actArr:[], estSrc:[], actSrc:[], pairs:[] };
     if(nk===miscKey && !isMiscPhase(raw)) miscRaw[String(raw)] = 1;
     return byPhase[nk];
   }
-  doneAll.forEach(function(p){
+  (projs||[]).forEach(function(p){
     // 同一案同一階段可能有多個檢查節點（例：草稿·動態草圖 / 草稿·精緻草圖），
     // 它們是排程用的分段截止，不是兩件獨立案子。預估要先在案內加總成「每案每階段一筆」，
     // 才會跟下面實際工時的彙整方式對稱、案件數 N 也才正確。
     var estByPhase = {}, estParts = {};
     (p.milestones||[]).forEach(function(m){
       if(!m.name) return;
+      if(!estPhaseDone(p, phaseStatKey(m.name))) return; // 還沒完成的階段不計入
       var b = phaseBucket(m.name);
       if((+m.estHrs||0) > 0){
         estByPhase[b.norm] = (estByPhase[b.norm]||0) + (+m.estHrs||0);
@@ -8001,15 +8015,20 @@ function estPhaseAgg(doneAll){
     DLOGS.forEach(function(l){
       if(l.pid===p.id && l.ms){
         var nk = phaseStatKey(l.ms);
+        if(!estPhaseDone(p, nk)) return; // 未完成階段的工時不計入
         if(nk===miscKey && !isMiscPhase(l.ms)) miscRaw[String(l.ms)] = 1;
         actByPhase[nk] = (actByPhase[nk]||0) + (l.hrs||0);
         anyPhaseData = true;
       }
     });
     Object.keys(actByPhase).forEach(function(nk){
-      if(!byPhase[nk]) byPhase[nk] = { norm:nk, label:(nk===miscKey?MISC_PHASE:nk), estArr:[], actArr:[], estSrc:[], actSrc:[] };
+      if(!byPhase[nk]) byPhase[nk] = { norm:nk, label:(nk===miscKey?MISC_PHASE:nk), estArr:[], actArr:[], estSrc:[], actSrc:[], pairs:[] };
       byPhase[nk].actArr.push(actByPhase[nk]);
       byPhase[nk].actSrc.push({pid:p.id, name:p.name, v:actByPhase[nk]});
+    });
+    // 同一案同一階段的預估與實際配成一對（偏差中位數用）
+    Object.keys(estByPhase).forEach(function(nk){
+      if((actByPhase[nk]||0) > 0) byPhase[nk].pairs.push({e:estByPhase[nk], a:actByPhase[nk]});
     });
   });
   // 雜事列補上「由哪些名稱折進來」的說明
@@ -8026,10 +8045,12 @@ function renderEstAcc(){
   _estAccSrc = [];
   var withEst = PJ.filter(function(p){ return (+p.estHrs||0) > 0; });
   var done = withEst.filter(function(p){ return p.st === 'done'; });
-  var doneAll = PJ.filter(function(p){ return p.st === 'done'; }); // 階段回測用：不要求填總預估
+  var doneAll = PJ.filter(function(p){ return p.st === 'done'; });
   var active = withEst.filter(function(p){ return p.st === 'active' && (p.hrs||0) > 0; });
+  // 階段回測用：以已完成的階段為單位（已結案任務＋進行中／暫停中已打勾的階段），不要求填總預估
+  var _pa = estPhaseAgg(PJ);
 
-  if(!withEst.length && !doneAll.length){
+  if(!withEst.length && !doneAll.length && !_pa.anyPhaseData){
     el.innerHTML = '<div class="text-center py-8 text-sm text-slate-600">尚無填寫預估工時的任務<br><span class="text-xs text-slate-700">在任務詳情填寫「預估工時」，結案後即可累積估時數據</span></div>';
     return;
   }
@@ -8037,11 +8058,13 @@ function renderEstAcc(){
 
   // ---- 已完成：總體統計 ----
   if(done.length){
-    var sumEst = done.reduce(function(s,p){ return s + p.estHrs; }, 0);
-    var sumAct = done.reduce(function(s,p){ return s + (p.hrs||0); }, 0);
-    var ratio = sumEst > 0 ? sumAct / sumEst : 1;
+    // 偏差＝每案「實際 ÷ 預估」的中位數（不再用合計相除，避免被大案主導）
+    var devAll = estDevMedian(done.map(function(p){ return {e:+p.estHrs||0, a:+p.hrs||0}; }));
+    var ratio = devAll ? devAll.r : 1;
     var advice;
-    if(ratio > 1.05){
+    if(!devAll){
+      advice = '已結案任務還沒有實際工時紀錄，暫時無法計算估時偏差';
+    } else if(ratio > 1.05){
       advice = '報價與排程時，建議將直覺估時 × <span class="font-mono text-amber-300">' + (Math.ceil(ratio*20)/20).toFixed(2) + '</span> 作為保守值';
     } else if(ratio < 0.95){
       advice = '你實際比預估快，估時可放心沿用，甚至有議價空間';
@@ -8054,7 +8077,8 @@ function renderEstAcc(){
     var byType = {};
     done.forEach(function(p){
       var t = p.type || '_none';
-      if(!byType[t]) byType[t] = {estArr:[], actArr:[], estSrc:[], actSrc:[]};
+      if(!byType[t]) byType[t] = {estArr:[], actArr:[], estSrc:[], actSrc:[], pairs:[]};
+      byType[t].pairs.push({e:+p.estHrs||0, a:+p.hrs||0});
       if((+p.estHrs||0) > 0){ byType[t].estArr.push(+p.estHrs||0); byType[t].estSrc.push({pid:p.id, name:p.name, v:+p.estHrs||0}); }
       if((+p.hrs||0) > 0){ byType[t].actArr.push(+p.hrs||0); byType[t].actSrc.push({pid:p.id, name:p.name, v:+p.hrs||0}); }
     });
@@ -8066,7 +8090,7 @@ function renderEstAcc(){
       var typeHeadCtrl = hiddenTypeCount > 0
         ? '<button type="button" class="text-[10px] text-slate-500 hover:text-slate-300 underline decoration-dotted normal-case" onclick="showAllTypes()">顯示已隱藏的 '+hiddenTypeCount+' 項</button>'
         : '';
-      html += '<div class="flex items-center justify-between mb-2 px-1"><span class="text-[10px] font-semibold text-slate-500 uppercase tracking-wider flex items-center">依案型估時偏差'+infoTip('已結案任務按類型彙整。粗體為平均，次行為中位數與範圍（min–max），×N 為案件數。平均與中位數差很多代表有離群案件，平均別盡信。偏差＝實際平均÷預估平均。')+'</span>'+typeHeadCtrl+'</div>';
+      html += '<div class="flex items-center justify-between mb-2 px-1"><span class="text-[10px] font-semibold text-slate-500 uppercase tracking-wider flex items-center">依案型估時偏差'+infoTip('已結案任務按類型彙整。粗體為平均，次行為中位數與範圍（min–max），×N 為案件數。平均與中位數差很多代表有離群案件，平均別盡信。偏差＝每案「實際÷預估」的中位數，不會被大案主導。')+'</span>'+typeHeadCtrl+'</div>';
       var tRows = typeKeys.sort(function(a,b){
         var aa = byType[a].actArr, ba = byType[b].actArr;
         var as = aa.length?aa.reduce(function(s,v){return s+v;},0):0;
@@ -8075,9 +8099,8 @@ function renderEstAcc(){
       }).map(function(t){
         var g = byType[t];
         var estAvg = g.estArr.length ? g.estArr.reduce(function(s,v){return s+v;},0)/g.estArr.length : 0;
-        var actAvg = g.actArr.length ? g.actArr.reduce(function(s,v){return s+v;},0)/g.actArr.length : 0;
-        var hasBoth = estAvg > 0 && actAvg > 0;
-        var r = hasBoth ? actAvg/estAvg : null;
+        var dv = estDevMedian(g.pairs);
+        var r = dv ? dv.r : null;
         var devTxt, devCls;
         if(r===null){ devTxt = estAvg>0?'尚無實際':'無預估'; devCls='text-slate-600'; }
         else { devCls = r>1.05?'text-red-400':(r<0.95?'text-blue-400':'text-emerald-400'); devTxt=(r>=1?'+':'')+Math.round((r-1)*100)+'%'; }
@@ -8099,7 +8122,6 @@ function renderEstAcc(){
   // ---- 階段回測（獨立於總預估門檻，用 doneAll）----
     // ---- 依階段回測（跨所有已結案任務彙整，依工時的階段標記；不要求填總預估）----
     // 以 normPhase 為彙整鍵，避免空白/全半形/拼字差異把同一階段拆成兩列；顯示用首見原字串。
-    var _pa = estPhaseAgg(doneAll);
     var byPhase = _pa.byPhase, miscKey = _pa.miscKey, anyPhaseData = _pa.anyPhaseData;
     var hidePhases = getHiddenPhases();
     var allPhaseKeys = Object.keys(byPhase).filter(function(k){ return byPhase[k].estArr.length || byPhase[k].actArr.length; });
@@ -8113,7 +8135,7 @@ function renderEstAcc(){
       var phaseHeadCtrl = hiddenPhaseCount > 0
         ? '<button type="button" class="text-[10px] text-slate-500 hover:text-slate-300 underline decoration-dotted normal-case" onclick="showAllPhases()">顯示已隱藏的 '+hiddenPhaseCount+' 項</button>'
         : '';
-      html += '<div class="flex items-center justify-between mb-2 px-1"><span class="text-[10px] font-semibold text-slate-500 uppercase tracking-wider flex items-center">各階段估時回測'+infoTip('跨已結案任務、依工時的階段標記彙整。粗體為平均，次行為中位數與範圍（×N 為案件數）；點預估／實際數字可查看組成。「尚無實際」代表還沒登工時；未標階段的工時不計入。同一案的同階段多個節點先在案內加總。只有正式階段名單內的階段各自成列，其餘折進「雜事」且不做偏差分析。')+'</span>'+phaseHeadCtrl+'</div>';
+      html += '<div class="flex items-center justify-between mb-2 px-1"><span class="text-[10px] font-semibold text-slate-500 uppercase tracking-wider flex items-center">各階段估時回測'+infoTip('以已完成的階段為單位、依工時的階段標記彙整：已結案任務全部計入，進行中／暫停中的任務只計入同名節點全部打勾的階段。偏差＝每案「實際÷預估」的中位數。粗體為平均，次行為中位數與範圍（×N 為案件數）；點預估／實際數字可查看組成。「尚無實際」代表還沒登工時；未標階段的工時不計入。同一案的同階段多個節點先在案內加總。只有正式階段名單內的階段各自成列，其餘折進「雜事」且不做偏差分析。')+'</span>'+phaseHeadCtrl+'</div>';
       var pRows = phaseKeys.sort(function(a,b){
         var as = byPhase[a].actArr.reduce(function(s,v){return s+v;},0);
         var bs = byPhase[b].actArr.reduce(function(s,v){return s+v;},0);
@@ -8123,9 +8145,10 @@ function renderEstAcc(){
         var estAvg = g.estArr.length ? g.estArr.reduce(function(s,v){return s+v;},0)/g.estArr.length : 0;
         var actAvg = g.actArr.length ? g.actArr.reduce(function(s,v){return s+v;},0)/g.actArr.length : 0;
         var hasBoth = estAvg > 0 && actAvg > 0;
-        var r = hasBoth ? actAvg/estAvg : null;
+        var dv = estDevMedian(g.pairs);
+        var r = dv ? dv.r : null;
         var devTxt, devCls;
-        if(r===null){ devTxt = estAvg>0?'尚無實際':'無預估'; devCls='text-slate-600'; }
+        if(r===null){ devTxt = hasBoth?'無同案對照':(estAvg>0?'尚無實際':'無預估'); devCls='text-slate-600'; }
         else { devCls = r>1.05?'text-red-400':(r<0.95?'text-blue-400':'text-emerald-400'); devTxt=(r>=1?'+':'')+Math.round((r-1)*100)+'%'; }
         var isMiscRow = (g.norm === miscKey);
         if(isMiscRow){
@@ -9164,8 +9187,8 @@ est: [
 '# 估時準確度：報價校準資料（匯出日 {{匯出日}}）',
 '',
 '> 分析須知：',
-'> 1. 整體與案型統計只取「已結案且有填預估工時」的任務；階段回測取所有已結案任務中有標階段的工時。',
-'> 2. 偏差＝實際平均÷預估平均−1；正值代表低估（實際做得比預想久），負值代表高估。',
+'> 1. 整體與案型統計只取「已結案且有填預估工時」的任務；階段回測以已完成的階段為單位：已結案任務全部計入，進行中／暫停中的任務只計入已打勾的階段。',
+'> 2. 偏差＝每案「實際÷預估」的中位數−1，不會被大案主導；正值代表低估（實際做得比預想久），負值代表高估。',
 '> 3. 「雜事」是未列入正式階段名單的零碎工作集合，只列數字，不做偏差分析。',
 '> 4. 樣本數少（×1、×2）的列參考價值有限；平均與中位數差很多代表有極端個案。',
 '> 5. 實際工時只含有登錄的時數。本模板不含金額。',
@@ -9601,33 +9624,36 @@ aixCollect.est = function(){
   var b1 = '';
   if(done.length){
     var se = aixSum(done.map(function(p){ return +p.estHrs; })), sa = aixSum(done.map(function(p){ return p.hrs || 0; }));
-    var r = se > 0 ? sa / se : 1;
+    // 偏差與分析頁同源：每案「實際÷預估」的中位數
+    var dvAll = estDevMedian(done.map(function(p){ return {e:+p.estHrs || 0, a:+p.hrs || 0}; }));
+    var r = dvAll ? dvAll.r : 1;
     b1 = '- 樣本：' + done.length + ' 件已結案（另有 ' + (doneAll.length - done.length) + ' 件結案時沒填預估）\n'
-      + '- 預估合計 ' + formatHrs(se) + ' / 實際合計 ' + formatHrs(sa) + '，整體偏差 ' + aixDev(r);
-    if(r > 1.05) b1 += '\n- 分析頁目前的建議：直覺估時 × ' + (Math.ceil(r * 20) / 20).toFixed(2) + ' 作為保守值';
+      + '- 預估合計 ' + formatHrs(se) + ' / 實際合計 ' + formatHrs(sa) + '，整體偏差（每案實際÷預估的中位數）' + (dvAll ? aixDev(r) + '（' + dvAll.n + ' 件）' : '—');
+    if(dvAll && r > 1.05) b1 += '\n- 分析頁目前的建議：直覺估時 × ' + (Math.ceil(r * 20) / 20).toFixed(2) + ' 作為保守值';
   }
   var bT = '';
   if(done.length){
     var byT = {};
     done.forEach(function(p){
       var t = p.type || '_none'; if(hideT.indexOf(t) >= 0) return;
-      (byT[t] = byT[t] || {e:[], a:[]});
+      (byT[t] = byT[t] || {e:[], a:[], pairs:[]});
       byT[t].e.push(+p.estHrs); if((p.hrs || 0) > 0) byT[t].a.push(p.hrs);
+      byT[t].pairs.push({e:+p.estHrs, a:+p.hrs || 0});
     });
     bT = aixTable(['案型', '件數', '預估平均', '實際平均', '實際中位', '偏差'], Object.keys(byT).map(function(t){
-      var g = byT[t], ea = aixAvg(g.e), aa = aixAvg(g.a);
-      return {sort:aixSum(g.a), row:[t === '_none' ? '未分類' : catBy(t).name, '×' + g.e.length, formatHrs(ea), g.a.length ? formatHrs(aa) : '—', g.a.length ? formatHrs(_median(g.a)) : '—', (ea > 0 && aa > 0) ? aixDev(aa / ea) : '—']};
+      var g = byT[t], ea = aixAvg(g.e), aa = aixAvg(g.a), dv = estDevMedian(g.pairs);
+      return {sort:aixSum(g.a), row:[t === '_none' ? '未分類' : catBy(t).name, '×' + g.e.length, formatHrs(ea), g.a.length ? formatHrs(aa) : '—', g.a.length ? formatHrs(_median(g.a)) : '—', dv ? aixDev(dv.r) : '—']};
     }).sort(function(a, b){ return b.sort - a.sort; }).map(function(x){ return x.row; }));
     if(bT && hideT.length) bT += '\n（使用者在分析頁隱藏了 ' + hideT.length + ' 個案型，已排除）';
   }
-  var agg = estPhaseAgg(doneAll), bP = '';
+  var agg = estPhaseAgg(PJ), bP = ''; // 以已完成的階段為單位（與分析頁同源）
   var pk = Object.keys(agg.byPhase).filter(function(k){ var g = agg.byPhase[k]; return (g.estArr.length || g.actArr.length) && hideP.indexOf(k) < 0; });
   if(agg.anyPhaseData && pk.length){
     bP = aixTable(['階段', '預估平均', '實際平均', '實際中位', '偏差'], pk.sort(function(a, b){ return aixSum(agg.byPhase[b].actArr) - aixSum(agg.byPhase[a].actArr); }).map(function(k){
-      var g = agg.byPhase[k], ea = aixAvg(g.estArr), aa = aixAvg(g.actArr);
+      var g = agg.byPhase[k], ea = aixAvg(g.estArr), aa = aixAvg(g.actArr), dv = estDevMedian(g.pairs);
       return [g.label, g.estArr.length ? formatHrs(ea) + ' ×' + g.estArr.length : '—', g.actArr.length ? formatHrs(aa) + ' ×' + g.actArr.length : '—',
         g.actArr.length ? formatHrs(_median(g.actArr)) : '—',
-        k === agg.miscKey ? '（雜事不分析）' : (ea > 0 && aa > 0 ? aixDev(aa / ea) : (ea > 0 ? '尚無實際' : '無預估'))];
+        k === agg.miscKey ? '（雜事不分析）' : (dv ? aixDev(dv.r) : (ea > 0 && aa > 0 ? '無同案對照' : (ea > 0 ? '尚無實際' : '無預估')))];
     }));
     if(hideP.length) bP += '\n（使用者在分析頁隱藏了 ' + hideP.length + ' 個階段，已排除）';
   }
