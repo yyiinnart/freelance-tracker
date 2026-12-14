@@ -603,7 +603,7 @@ html[data-mod-off~="batch"] [data-mod="batch"]{display:none !important;}
 }
 </style>
 <link rel="stylesheet" href="theme-tokens.css?v=20261030-03">
-<link id="editorial-styles" rel="stylesheet" href="editorial.css?v=20261215-01">
+<link id="editorial-styles" rel="stylesheet" href="editorial.css?v=20261215-06">
 <script src="editorial.js?v=20261030-03" defer></script>
 <link rel="stylesheet" href="appearance-controls.css?v=20261105-01">
 <link rel="stylesheet" href="navy-glass.css?v=20261030-03">
@@ -8616,10 +8616,7 @@ function openBatchPlan(pids, batchId){
     + '<label class="flex flex-col gap-1 flex-1 min-w-[160px]"><span class="text-xs text-slate-400">批次名稱</span><input id="bp-name" class="inp w-full" placeholder="例如：獨立遊戲 1 月批" value="'+esc(BATCH_DRAFT.name)+'" oninput="BATCH_DRAFT.name=this.value"></label>'
     + '<label class="flex flex-col gap-1"><span class="text-xs text-slate-400">承諾日 <span class="text-slate-600">（全部交件的日子）</span></span><input id="bp-due" type="date" class="inp" value="'+esc(due)+'" onchange="BATCH_DRAFT.due=this.value;batchPlanRender()"></label>'
     + '</div>'
-    + '<div class="text-[11px] text-slate-500">拖曳 ⠿ 或用 ↑ ↓ 調整製作順序（上面先做）。系統依各張的剩餘工時、每日容量與休假，從承諾日往回算出每張的開工日與內部目標日；目標日寫進該張最後一個未完成的階段（軟截止），前面的階段依工時比例重排。釘選的節點不動。</div>'
     + '<div id="bp-plan"></div>'
-    + '<label class="flex items-center gap-2 text-xs text-slate-400"><input type="checkbox" id="bp-reflow" checked onchange="BATCH_DRAFT.reflow=this.checked;batchPlanRender()"> 同時重排階段日期（取消時只更新批次名稱、承諾日與順序）</label>'
-    + '<label class="flex items-center gap-2 text-xs text-slate-400"><input type="checkbox" id="bp-sync-edate" checked onchange="BATCH_DRAFT.syncEdate=this.checked;batchPlanRender()"> 同時把未完成任務的「迄」（合約截止日）改成承諾日</label>'
     + '</div>';
   openModal(base ? '批次：'+(base.name||'未命名') : '批次倒排', html, batchPlanCommit, base ? '儲存' : '建立批次');
   if(base){
@@ -8628,22 +8625,42 @@ function openBatchPlan(pids, batchId){
   }
   batchPlanRender();
 }
+function _bpDays(a, b){ return Math.round((new Date(b+'T00:00:00') - new Date(a+'T00:00:00'))/864e5); }
+// 批次視窗的選項標籤：勾選框 + 變動件數（可展開清單）；展開狀態只存在 BATCH_DRAFT
+function _bpOptHtml(id, on, key, label, tip, cnt, list, okey){
+  var open = BATCH_DRAFT.open && BATCH_DRAFT.open[okey];
+  return '<div class="bp-opt'+(on ? ' is-on' : '')+'"><label title="'+esc(tip)+'"><input type="checkbox" id="'+id+'"'+(on ? ' checked' : '')+' onchange="BATCH_DRAFT.'+key+'=this.checked;batchPlanRender(\'#'+id+'\')"> '+label+'</label>'
+    + (list ? '<details class="bp-changes"'+(open ? ' open' : '')+' ontoggle="(BATCH_DRAFT.open=BATCH_DRAFT.open||{}).'+okey+'=this.open"><summary>'+cnt+'</summary><div class="bp-ch-list">'+list+'</div></details>'
+      : (cnt ? '<span class="bp-opt-cnt">'+cnt+'</span>' : ''))
+    + '</div>';
+}
+var BP_HELP = '拖曳 ⠿ 或用 ↑ ↓ 調整製作順序（上面先做）。系統依各張的剩餘工時、每日容量與休假，從承諾日往回算出每張的開工日與內部目標日；目標日寫進該張最後一個未完成的階段（軟截止），前面的階段依工時比例重排。釘選的節點不動。';
 function batchPlanRender(focusSel){
   var D = BATCH_DRAFT, box = document.getElementById('bp-plan'); if(!D || !box) return;
   var P = batchPlan(D.order, D.due), n = P.rows.length, allCh = [], notes = [];
+  // 時間軸：從最早的開工日到承諾日（含），每列畫出開工 → 目標
+  var lo = (D.due && n) ? P.rows.reduce(function(m, r){ return r.begin && r.begin < m ? r.begin : m; }, D.due) : '';
+  var span = lo ? _bpDays(lo, D.due) + 1 : 0;
+  function pct(ds){ return Math.max(0, Math.min(100, _bpDays(lo, ds) / span * 100)); }
   var rowsHtml = P.rows.map(function(r, i){
     var c = D.due ? batchRowChanges(r, P.start) : {changes:[]};
     if(D.reflow) c.changes.forEach(function(x){ allCh.push({p:r.p, m:x.m, from:x.from, to:x.to}); });
     if(c.skip) notes.push('「'+r.p.name+'」'+c.skip);
     if(c.note) notes.push('「'+r.p.name+'」'+c.note);
-    var meta = '剩 '+formatHrs(r.rem)
-      + (D.due ? ' · 開工 <span class="'+(r.late ? 'is-bad' : '')+'">'+esc(r.begin.slice(5))+'</span> → 目標 '+esc(r.target.slice(5)) : '')
-      + (r.note ? ' · <span class="'+(r.bad ? 'is-bad' : '')+'">'+esc(r.note)+'</span>' : '')
-      + (r.late ? ' · <span class="is-bad">來不及</span>' : '');
-    var nm = esc(r.p.name);
+    var nm = esc(r.p.name), track = '';
+    if(span){
+      var L = pct(r.begin), W = Math.max(0, pct(_dayAdd(r.target, 1)) - L);
+      var when = '開工 '+r.begin+' → 目標 '+r.target+(r.late ? '（來不及）' : '');
+      var pos = L + W/2 > 55 ? 'right:'+Math.max(0, 100 - L - W).toFixed(2)+'%' : 'left:'+L.toFixed(2)+'%';
+      track = '<div class="bp-track" role="img" aria-label="'+esc(when)+'" title="'+esc(when)+'">'
+        + '<span class="bp-bar'+(r.late ? ' is-bad' : '')+'" style="left:'+L.toFixed(2)+'%;width:'+W.toFixed(2)+'%"></span>'
+        + '<span class="bp-when'+(r.late ? ' is-bad' : '')+'" style="'+pos+'">'+esc(r.begin.slice(5))+' → '+esc(r.target.slice(5))+(r.late ? ' 來不及' : '')+'</span></div>';
+    }
+    var note = r.note ? '<div class="bp-meta"><span class="'+(r.bad ? 'is-bad' : '')+'">'+esc(r.note)+'</span></div>' : '';
     return '<li class="bp-row" draggable="true" data-pid="'+esc(String(r.p.id))+'">'
       + '<span class="bp-grip" aria-hidden="true" title="拖曳調整順序">⠿</span><span class="bp-no">'+(i+1)+'</span>'
-      + '<div class="bp-main"><div class="bp-name" title="'+nm+'">'+nm+'</div><div class="bp-meta">'+meta+'</div></div>'
+      + '<div class="bp-main"><div class="bp-name" title="'+nm+'">'+nm+'</div>'+track+note+'</div>'
+      + '<span class="bp-rem" title="剩餘工時">'+formatHrs(r.rem)+'</span>'
       + '<div class="bp-acts">'
       + '<button type="button" class="bp-up" aria-label="上移「'+nm+'」" title="上移"'+(i === 0 ? ' disabled' : '')+' onclick="batchMove('+i+',-1)">↑</button>'
       + '<button type="button" class="bp-down" aria-label="下移「'+nm+'」" title="下移"'+(i === n-1 ? ' disabled' : '')+' onclick="batchMove('+i+',1)">↓</button>'
@@ -8654,29 +8671,36 @@ function batchPlanRender(focusSel){
   if(!D.due) sum = '<div class="bp-sum">請先設定承諾日。</div>';
   else if(!n) sum = '<div class="bp-sum">這一批沒有未完成的任務。</div>';
   else {
-    var first = P.rows[0];
-    sum = '<div class="bp-sum '+(P.ok ? 'is-good' : 'is-bad')+'">剩 '+P.nDays+' 個工作日可用 '+formatHrs(P.avail)+'，這批還需要 '+formatHrs(P.need)+'。'
-      + (P.ok ? '最晚 '+esc(first.begin)+' 開工。' : '<strong>承諾日前排不完</strong>：需要提早開工、減少工時或延後承諾日。')
-      + '<div class="text-[10px] mt-1 opacity-80">每日容量 '+formatHrs(getDayCap())+'，已扣常態任務保留；沒有扣掉批次以外的任務，實際排程以排程日曆為準。</div></div>';
+    var first = P.rows[0], ratio = P.avail > 0 ? Math.min(1, P.need / P.avail) : 1;
+    var tip = '承諾日前（含）剩 '+P.nDays+' 個工作日，可用 '+formatHrs(P.avail)+'。每日容量 '+formatHrs(getDayCap())+'，已扣常態任務保留；沒有扣掉批次以外的任務，實際排程以排程日曆為準。';
+    sum = '<div class="bp-sum '+(P.ok ? 'is-good' : 'is-bad')+'">'
+      + '<div class="bp-sum-key"><span class="bp-sum-lbl">'+(P.ok ? '最晚開工' : '承諾日前')+'</span><span class="bp-sum-big"'+(P.ok ? ' title="'+esc(first.begin)+'"' : '')+'>'+(P.ok ? esc(first.begin.slice(5)) : '排不完')+'</span></div>'
+      + '<div class="bp-sum-cap"><div class="bp-sum-row"><span>需要 '+formatHrs(P.need)+'</span><span>可用 '+formatHrs(P.avail)+infoTip(tip, true)+'</span></div>'
+      + '<div class="bp-cap" role="img" aria-label="'+esc('需要 '+formatHrs(P.need)+'，可用 '+formatHrs(P.avail))+'"><span style="width:'+(ratio*100).toFixed(1)+'%"></span></div>'
+      + (P.ok ? '' : '<div class="bp-sum-hint">需要提早開工、減少工時或延後承諾日</div>')
+      + '</div></div>';
   }
+  var head = n ? '<div class="bp-head"><span>製作順序 · 拖曳 ⠿ 或 ↑ ↓ 調整，上面先做</span>'+infoTip(BP_HELP, true)+'</div>' : '';
+  var axis = span ? '<div class="bp-axis" aria-hidden="true"><span></span><span></span><div class="bp-main"><span></span><div class="bp-axis-ticks">'
+      + [0, 1/3, 2/3].map(function(f){ return _dayAdd(lo, Math.round((span - 1) * f)); }).concat([D.due]).map(function(ds){ return '<span>'+esc(ds.slice(5))+'</span>'; }).join('')
+      + '</div></div><span class="bp-rem">剩餘</span><span></span></div>' : '';
   var doneHtml = D.done.length ? '<div class="text-[11px] text-slate-500">已完成：'+D.done.map(function(k){ var p = _pByKey(k); return p ? esc(p.name) : ''; }).filter(Boolean).join('、')+'</div>' : '';
-  var chHtml = '';
-  if(D.due && D.reflow){
-    chHtml = allCh.length
-      ? '<details class="bp-changes"><summary class="text-xs text-slate-400 cursor-pointer">將更新 '+allCh.length+' 個階段日期</summary><div class="bp-ch-list">'+allCh.map(function(x){
-          return '<div class="bp-ch"><span class="bp-ch-name">'+esc(x.p.name)+' › '+esc(phaseLabel(x.m))+'</span><span class="font-mono">'+(esc(x.from)||'未定')+' → '+esc(x.to)+'</span></div>';
-        }).join('')+'</div></details>'
-      : '<div class="text-xs text-slate-500">階段日期不需要移動。</div>';
-  }
+  var chList = allCh.map(function(x){
+    return '<div class="bp-ch"><span class="bp-ch-name">'+esc(x.p.name)+' › '+esc(phaseLabel(x.m))+'</span><span class="font-mono">'+(esc(x.from)||'未定')+' → '+esc(x.to)+'</span></div>';
+  }).join('');
   var edCh = D.due && D.syncEdate ? batchEdateChanges(D) : [];
-  if(edCh.length){
-    chHtml += '<details class="bp-changes"><summary class="text-xs text-slate-400 cursor-pointer">將更新 '+edCh.length+' 張任務的「迄」</summary><div class="bp-ch-list">'+edCh.map(function(p){
-      return '<div class="bp-ch"><span class="bp-ch-name">'+esc(p.name)+' › 迄</span><span class="font-mono">'+(esc(p.edate)||'未定')+' → '+esc(D.due)+'</span></div>';
-    }).join('')+'</div></details>';
-  }
+  var edList = edCh.map(function(p){
+    return '<div class="bp-ch"><span class="bp-ch-name">'+esc(p.name)+' › 迄</span><span class="font-mono">'+(esc(p.edate)||'未定')+' → '+esc(D.due)+'</span></div>';
+  }).join('');
+  var optHtml = '<div class="bp-opts">'
+    + _bpOptHtml('bp-reflow', D.reflow, 'reflow', '重排階段日期', '同時重排階段日期；取消時只更新批次名稱、承諾日與順序',
+        D.due && D.reflow ? (allCh.length ? allCh.length+' 處變動' : '不用移動') : '', allCh.length && D.due && D.reflow ? chList : '', 'ch')
+    + _bpOptHtml('bp-sync-edate', D.syncEdate, 'syncEdate', '「迄」改成承諾日', '同時把未完成任務的「迄」（合約截止日）改成承諾日',
+        edCh.length ? edCh.length+' 張' : '', edList, 'ed')
+    + '</div>';
   var noteHtml = notes.concat(D.moved || []).map(function(t){ return '<div>· '+esc(t)+'</div>'; }).join('');
   if(D.moved && D.moved.length) noteHtml += '<div>· 原屬其他批次的任務會改到這一批。</div>';
-  box.innerHTML = '<div class="flex flex-col gap-2">'+sum+(n ? '<ol class="bp-list" aria-label="製作順序">'+rowsHtml+'</ol>' : '')+doneHtml+chHtml
+  box.innerHTML = '<div class="flex flex-col gap-2">'+sum+head+(n ? '<div class="bp-wrap">'+axis+'<ol class="bp-list" aria-label="製作順序">'+rowsHtml+'</ol></div>' : '')+doneHtml+optHtml
     + (noteHtml ? '<div class="bp-notes text-[11px] text-slate-500">'+noteHtml+'</div>' : '')+'</div>';
   batchBindDrag(box);
   if(focusSel){ var f = box.querySelector(focusSel); if(f && !f.disabled) f.focus(); else { var alt = box.querySelector(focusSel.replace(/\.bp-(up|down)$/, '')+' button:not([disabled])'); if(alt) alt.focus(); } }
