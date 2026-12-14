@@ -193,6 +193,9 @@ body:has(:is(#v-proj,.editorial-page):not(.hidden)) #detail-panel .detail-ms-lis
 body:has(:is(#v-proj,.editorial-page):not(.hidden)) #detail-panel .detail-ms-list .detail-ms-meta>button.ms-pin{grid-column:4}
 body:has(:is(#v-proj,.editorial-page):not(.hidden)) #detail-panel .detail-ms-list .detail-ms-meta>button:not(.ms-pin){grid-column:5}
 @media(max-width:480px){body:has(:is(#v-proj,.editorial-page):not(.hidden)) #detail-panel .detail-ms-create-grid{grid-template-columns:minmax(0,128px) minmax(0,1fr);column-gap:12px}body:has(:is(#v-proj,.editorial-page):not(.hidden)) #detail-panel .detail-ms-meta{grid-template-columns:52px minmax(0,1fr) 60px 22px;gap:4px}body:has(:is(#v-proj,.editorial-page):not(.hidden)) #detail-panel .detail-ms-list .detail-ms-meta{grid-template-columns:52px minmax(0,1fr) 60px 22px 22px}}
+body:has(:is(#v-proj,.editorial-page):not(.hidden)) #detail-panel .detail-ms-list:has(.detail-ms-used) .detail-ms-meta{grid-template-columns:92px minmax(0,1fr) 64px 24px 24px}
+body:has(:is(#v-proj,.editorial-page):not(.hidden)) #detail-panel .detail-ms-list:has(.detail-ms-used) .detail-ms-meta>span input{width:40px}
+@media(max-width:480px){body:has(:is(#v-proj,.editorial-page):not(.hidden)) #detail-panel .detail-ms-list:has(.detail-ms-used) .detail-ms-meta{grid-template-columns:80px minmax(0,1fr) 60px 22px 22px}body:has(:is(#v-proj,.editorial-page):not(.hidden)) #detail-panel .detail-ms-list:has(.detail-ms-used) .detail-ms-meta>span input{width:34px}}
 
 /* One add entry; its draft uses the same two-line milestone layout. */
 body:has(:is(#v-proj,.editorial-page):not(.hidden)) #detail-panel .detail-ms-composer{margin-top:12px}

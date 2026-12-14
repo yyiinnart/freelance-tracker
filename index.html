@@ -603,7 +603,7 @@ html[data-mod-off~="batch"] [data-mod="batch"]{display:none !important;}
 }
 </style>
 <link rel="stylesheet" href="theme-tokens.css?v=20261030-03">
-<link id="editorial-styles" rel="stylesheet" href="editorial.css?v=20261213-05">
+<link id="editorial-styles" rel="stylesheet" href="editorial.css?v=20261215-01">
 <script src="editorial.js?v=20261030-03" defer></script>
 <link rel="stylesheet" href="appearance-controls.css?v=20261105-01">
 <link rel="stylesheet" href="navy-glass.css?v=20261030-03">
@@ -6318,7 +6318,7 @@ function openDetail(id){
                 <input size="1" title="${esc(m.note||'')}" class="bg-transparent text-xs outline-none flex-1 w-0 min-w-0 hover:bg-slate-900/50 border border-transparent hover:border-slate-700 rounded px-1.5 py-0.5 transition-colors ${m.done?'text-slate-600':'text-slate-500'}" value="${esc(m.note||'')}" placeholder="附註" data-msf="note" onchange="editMS(${id},${i},this)">
               </div>
               <div class="detail-ms-meta flex items-center gap-2 flex-shrink-0">
-                <span class="flex items-center gap-0.5" title="此階段預估工時（排程分段檢查用）">
+                <span class="flex items-center gap-0.5" title="此階段預估工時（排程分段檢查用）">${msUsedHtml(p, m, i)}
                   <input type="number" min="0" step="0.5" class="bg-transparent hover:bg-slate-900/50 border border-transparent hover:border-slate-700 rounded px-1 py-1 text-xs outline-none w-12 text-right ${m.done?'text-slate-500':'text-slate-400'} transition-colors" value="${m.estHrs||''}" placeholder="—" data-msf="estHrs" onchange="editMS(${id},${i},this)">
                   <span class="text-[9px] text-slate-600">h</span>
                 </span>
@@ -6333,7 +6333,7 @@ function openDetail(id){
               ${msUsageHtml(p, m, i)}
             </div>
           `).join('')}
-
+          ${msOtherUsedHtml(p)}
         </div>
         <details class="detail-ms-composer" ontoggle="if(this.open)this.querySelector('select').focus()">
           <summary class="detail-ms-add-trigger">＋ 新增階段</summary>
@@ -9432,6 +9432,30 @@ var EST_ROW_GRID = 'grid grid-cols-3 sm:grid-cols-[minmax(0,1.5fr)_3rem_5.5rem_3
 function _hRng(lo, hi){ var a = Math.round(lo), b = Math.round(hi); return (a === b ? a : a+'–'+b) + 'h'; }
 // 詳情面板階段列：同工種在這個階段通常花多少（已投入、未完成的階段；每階段樣本至少 EST_WT_MIN_N 件）
 var _msUsage = null;
+// 各階段已用工時（詳情面板，唯讀）：同階段名稱只算在第一個節點；對不上現有階段的工時歸「其他」
+var _msUsed = null;
+function msUsedCalc(p){
+  var idx = {}, by = {}, other = 0;
+  (p.milestones||[]).forEach(function(m, j){ if(!m) return; var k = phaseStatKey(m.name); if(k && !(k in idx)) idx[k] = j; });
+  DLOGS.forEach(function(l){
+    if(l.pid !== p.id) return;
+    var h = +l.hrs||0; if(!h) return;
+    var k = l.ms ? phaseStatKey(l.ms) : '';
+    if(k && (k in idx)) by[idx[k]] = (by[idx[k]]||0) + h; else other += h;
+  });
+  return {pid:p.id, by:by, other:other};
+}
+function _msHrsNum(v){ return String(Math.round(v*10)/10); }
+function msUsedHtml(p, m, i){
+  if(i === 0 || !_msUsed || _msUsed.pid !== p.id) _msUsed = msUsedCalc(p);
+  var u = _msUsed.by[i]; if(!(u > 0)) return '';
+  var est = +m.estHrs||0, over = est > 0 && u > est + 0.05;
+  return '<span class="detail-ms-used text-xs tabular-nums whitespace-nowrap cursor-help '+(over ? 'text-amber-400' : (m.done ? 'text-slate-500' : 'text-slate-300'))+'" title="'+esc('此階段已記錄 '+formatHrs(u)+(est > 0 ? (over ? '，超過預估 '+formatHrs(u-est) : '／預估 '+formatHrs(est)) : '（未填預估）'))+'">'+_msHrsNum(u)+'<span class="text-slate-600 mx-px">/</span></span>';
+}
+function msOtherUsedHtml(p){
+  if(!(p.milestones||[]).length || !_msUsed || _msUsed.pid !== p.id || !(_msUsed.other > 0.005)) return '';
+  return '<div class="detail-ms-other flex items-center justify-between gap-3 px-3 py-1.5 text-[11px] text-slate-500" title="沒有指定階段，或階段名稱對不上目前清單的工時紀錄"><span>其他（未對應階段）</span><span class="tabular-nums">'+formatHrs(_msUsed.other)+'</span></div>';
+}
 function msUsageHtml(p, m, i){
   if(i === 0 || !_msUsage || _msUsage.pid !== p.id){
     var map = {}, base = p.st !== 'done' ? estBaselineFor(p, estWtGroups(), {}) : null;
@@ -9447,7 +9471,7 @@ function msUsageHtml(p, m, i){
     _msUsage = {pid:p.id, map:map};
   }
   var ph = _msUsage.map[i]; if(!ph) return '';
-  return '<div class="detail-ms-usage basis-full text-[10px] pl-[26px] cursor-help '+(ph.over ? 'text-amber-400' : 'text-slate-500')+'" title="'+esc('同工種已結案任務在「'+ph.label+'」的實際工時 '+ph.range)+'">'+(ph.over ? '⚠ ' : '')+'已用 '+formatHrs(ph.used)+' · 同工種通常 '+_hRng(ph.lo, ph.hi)+'</div>';
+  return '<div class="detail-ms-usage basis-full text-[10px] pl-[26px] cursor-help '+(ph.over ? 'text-amber-400' : 'text-slate-500')+'" title="'+esc('同工種已結案任務在「'+ph.label+'」的實際工時 '+ph.range)+'">'+(ph.over ? '⚠ 已超過' : '')+'同工種通常 '+_hRng(ph.lo, ph.hi)+'</div>';
 }
 function estAllNonBill(G){ return G.projs.length > 0 && G.projs.every(function(p){ return p.nonBillable; }); }
 // 折疊區（狀態只存在記憶體）
