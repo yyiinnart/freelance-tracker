@@ -381,6 +381,37 @@ tbody tr[onclick]:hover td{background:var(--paint-19-31-46-1000-fill);}
 #sched-summary .tbl-wrap tbody td{border-bottom:1px solid var(--paint-20-29-44-1000-line);}
 #sched-summary .tbl-wrap tbody tr.sched-grp-first:not(.sched-wi-row) td{border-top:2px solid var(--paint-51-65-85-1000-line);}
 #sched-summary .tbl-wrap tbody tr.sched-grp-first:first-child td{border-top:none;}
+/* 排程摘要表・手機卡片列：截止日與試算結果排第一行，工時／開工→完工收成第二行小字 */
+@media (max-width:640px){
+  #sched-summary .sched-tbl,#sched-summary .sched-tbl tbody{display:block;}
+  #sched-summary .sched-tbl thead{display:none;}
+  #sched-summary .sched-tbl tr{display:grid;grid-template-columns:minmax(2.75rem,5.5rem) auto auto 1fr;column-gap:8px;align-items:baseline;padding:4px 12px;}
+  #sched-summary .sched-tbl tr.sched-grp-first{padding-top:10px;border-top:1px solid var(--ed-rule,var(--paint-51-65-85-1000-line));}
+  #sched-summary .sched-tbl tbody:first-child tr.sched-grp-first:first-child{border-top:0;}
+  #sched-summary .sched-tbl tr:not(.sched-grp-first):not(.relax-toggle-row){padding-top:2px;}
+  #sched-summary .sched-tbl tr:has(+ tr.sched-grp-first),#sched-summary .sched-tbl tr:last-child{padding-bottom:10px;}
+  #sched-summary .sched-tbl td{display:block;padding:0;border:0 !important;background:transparent !important;min-width:0;}
+  #sched-summary .sched-tbl tr[onclick]:hover{background:var(--ed-hover,var(--paint-19-31-46-1000-fill));}
+  #sched-summary .sched-tbl tr.sched-wi-row{background:var(--paint-226-232-240-40-fill);border-top:1px dashed var(--paint-71-85-105-1000-line);border-bottom:1px dashed var(--paint-71-85-105-1000-line);}
+  #sched-summary .sched-tbl .sched-task-cell{grid-column:1/-1;grid-row:1;max-width:none;display:flex;align-items:baseline;padding-bottom:6px;}
+  #sched-summary .sched-tbl .sched-task-cell>span:first-child{align-self:center;}
+  #sched-summary .sched-tbl .sched-task-name{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;white-space:normal;max-width:none;font-size:14px;font-weight:600;line-height:1.4;}
+  #sched-summary .sched-tbl .sched-task-cell>.block{display:none;}
+  #sched-summary .sched-tbl .sched-c-ph{grid-column:1;grid-row:2 / span 2;padding-left:16px;overflow-wrap:anywhere;}
+  #sched-summary .sched-tbl .sched-c-dl{grid-column:2 / span 2;grid-row:2;font-size:13px;white-space:nowrap;}
+  #sched-summary .sched-tbl .sched-c-dl::before{content:"截止 ";font-family:inherit;font-size:10px;opacity:.6;}
+  #sched-summary .sched-tbl .sched-c-res{grid-column:4;grid-row:2;text-align:right;font-size:13px;line-height:1.4;}
+  #sched-summary .sched-tbl :is(.sched-c-hrs,.sched-c-st,.sched-c-end){grid-row:3;font-size:11px;opacity:.65;white-space:nowrap;padding-top:2px;}
+  #sched-summary .sched-tbl .sched-c-hrs{grid-column:2;}
+  #sched-summary .sched-tbl .sched-c-st{grid-column:3;}
+  #sched-summary .sched-tbl .sched-c-end{grid-column:4;}
+  #sched-summary .sched-tbl .sched-c-st::before{content:"· ";}
+  #sched-summary .sched-tbl .sched-c-end::before{content:"→ ";}
+  #sched-summary .sched-tbl .sched-y-near{display:none;}
+  #sched-summary .sched-tbl tr:has(>td[colspan]){display:block;padding:0;}
+  #sched-summary .sched-tbl td[colspan]{padding:10px 12px;}
+  #sched-summary .sched-tbl tr.relax-toggle-row{border-top:1px solid var(--ed-rule,var(--paint-51-65-85-1000-line));}
+}
 
 /* 休假日樣式 */
 .vacation-day {
@@ -13671,6 +13702,13 @@ function renderSched(){
       return false;
     });
   }
+  // 日期包出年份 span：手機卡片列在距今半年內時隱藏年份（MM-DD 不致混淆）
+  var schedNowMs = Date.now();
+  function schedDate(d){
+    if(!d) return '—';
+    var near = Math.abs(new Date(d+'T00:00:00').getTime() - schedNowMs) < 180*864e5;
+    return '<span class="sched-y'+(near?' sched-y-near':'')+'">'+d.slice(0,5)+'</span>'+d.slice(5);
+  }
   function renderGroupRows(g){
     var multi = g.units.length > 1;
     return g.units.map(function(u, i){
@@ -13688,14 +13726,14 @@ function renderSched(){
       if(g.pid !== -1 && (s.late || s.cantfit)){
         otBtn = ' <button type="button" class="text-[10px] text-amber-400/80 hover:text-amber-300 underline decoration-dotted ml-1" onclick="event.stopPropagation();showOvertime('+g.pid+','+u.phaseIdx+')" title="試算這個階段要加多少班才趕得上">趕工試算</button>';
       }
-      cells += '<td class="text-xs '+(multi?'text-slate-400':'text-slate-600')+'">'+esc(phaseName)+(u.hard?' <span class="text-rose-400 text-[10px]">●硬</span>':'')+'</td>'
-        +'<td class="font-mono text-xs">'+(u.prov||u.auto||u.ot
+      cells += '<td class="sched-c-ph text-xs '+(multi?'text-slate-400':'text-slate-600')+'">'+esc(phaseName)+(u.hard?' <span class="text-rose-400 text-[10px]">●硬</span>':'')+'</td>'
+        +'<td class="sched-c-hrs font-mono text-xs">'+(u.prov||u.auto||u.ot
             ? '<span class="text-amber-400/80 cursor-help" title="'+(u.ot?'超時暫排：已投入工時超過預估、還沒完成，暫排一小段收尾；勾完成或上調預估後會改由實際剩餘計算':(u.prov?'暫估：未填預估，以同類已結案任務的實際工時中位數排入':'暫分配：此階段沒填工時，從剩餘預估依時間比例分配'))+'">≈'+formatHrs(u.total)+'</span>'
             : formatHrs(u.total))+'</td>'
-        +'<td class="font-mono text-xs">'+(u.deadline||'<span class="text-slate-600">—</span>')+'</td>'
-        +'<td class="font-mono text-xs">'+(u.firstDay||'—')+'</td>'
-        +'<td class="font-mono text-xs">'+(u.lastDay||'—')+'</td>'
-        +'<td class="'+s.cls+'">'+s.st+otBtn+'</td>';
+        +'<td class="sched-c-dl font-mono text-xs">'+(u.deadline?schedDate(u.deadline):'<span class="text-slate-600">—</span>')+'</td>'
+        +'<td class="sched-c-st font-mono text-xs">'+schedDate(u.firstDay)+'</td>'
+        +'<td class="sched-c-end font-mono text-xs">'+schedDate(u.lastDay)+'</td>'
+        +'<td class="sched-c-res '+s.cls+'">'+s.st+otBtn+'</td>';
       return '<tr class="'+(g.pid===-1?'sched-wi-row':'cursor-pointer')+(i===0?' sched-grp-first':'')+'" '+(g.pid===-1?'':'onclick="openDetail('+g.pid+')"')+'>'+cells+'</tr>';
     }).join('');
   }
@@ -13743,9 +13781,9 @@ function renderSched(){
       + (relaxCollapsed ? '▾ 還有 '+relaxCount+' 筆從容的任務' : '▴ 收合從容任務')
         + '</td></tr>';
     }
-    html += '<div class="tbl-wrap mb-1"><table>'+thead+'<tbody>'+bodyHtml+'</tbody>'
+    html += '<div class="tbl-wrap mb-1"><div class="overflow-x-auto"><table class="sched-tbl">'+thead+'<tbody>'+bodyHtml+'</tbody>'
       + (relaxRows ? '<tbody id="sched-relax-body" style="'+(relaxCollapsed?'display:none;':'')+'">'+relaxRows+'</tbody>' : '')
-      + '</table></div>';
+      + '</table></div></div>';
     html += '<div id="sched-ot-result" class="mb-2"></div>';
     } else {
     html += '<div class="text-center py-10 text-sm text-slate-500 bg-slate-900/40 border border-slate-800 rounded-xl mb-3">目前沒有可排程的任務<br><span class="text-xs text-slate-600">在任務詳情填寫「預估工時」即可加入試算</span></div>';
